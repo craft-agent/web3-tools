@@ -10,12 +10,12 @@ import {
   type CallOutcome,
   type FakeContract,
 } from "./testing.contracts"
-import { ensOutcome, type FakeEnsEntry } from "./testing.ens"
+import { ensOutcome, type FakeEnsState } from "./testing.ens"
 
 /** What a call to the fake chain runs against. */
 export type CallEnv = {
   readonly contracts: ReadonlyMap<string, FakeContract>
-  readonly ens: ReadonlyMap<string, FakeEnsEntry>
+  readonly ens: FakeEnsState
   readonly oracle: FakeOracle
   /** Where the fake holds Multicall3; `undefined` when it does not, so a call to it answers nothing. */
   readonly multicall: string | undefined

@@ -210,6 +210,9 @@ function approvedFor(contract: FakeErc721 | FakeErc1155, owner: string, caller: 
 const ERC20: Table<FakeErc20> = table<FakeErc20>({
   "decimals()": (token) => decimalsAnswer(token.decimals),
   "symbol()": (token) => symbolAnswer(token.symbol),
+  "totalSupply()": (token) => ({
+    returns: unsigned([...token.balances.values()].reduce((sum, held) => sum + held, 0n)),
+  }),
   "balanceOf(address)": (token, _caller, [owner]) => ({
     returns: unsigned(token.balances.get(addressOf(owner)) ?? 0n),
   }),

@@ -10,6 +10,8 @@ export const VIEW_SELECTORS = {
   decimals: "313ce567",
   /** `symbol()` */
   symbol: "95d89b41",
+  /** `totalSupply()` */
+  totalSupply: "18160ddd",
   /** `balanceOf(address)` */
   balanceOf: "70a08231",
   /** `allowance(address,address)` */
@@ -35,6 +37,9 @@ export const DECIMALS_CALL = `0x${VIEW_SELECTORS.decimals}`
 
 /** The calldata of `symbol()`. */
 export const SYMBOL_CALL = `0x${VIEW_SELECTORS.symbol}`
+
+/** The calldata of `totalSupply()`. */
+export const TOTAL_SUPPLY_CALL = `0x${VIEW_SELECTORS.totalSupply}`
 
 /** The calldata of `tokenRatio()`. */
 export const TOKEN_RATIO_CALL = `0x${VIEW_SELECTORS.tokenRatio}`
