@@ -7,6 +7,14 @@ import { solanaClient, type ClientOptions, type FetchLike, type JsonRpcClient } 
 import { fakeRpc, type FakeRpcAnswer, type FakeRpcRequest } from "../rpc/testing"
 import { associatedTokenAddress, metadataAddress } from "./address"
 import {
+  assetsByOwner,
+  isHeliusUrl,
+  METHOD_NOT_FOUND,
+  signaturesForAddress,
+  transactionsForAddress,
+  type FakeAsset,
+} from "./testing.cluster.address"
+import {
   inContext,
   invalidParams,
   NODE_ERROR_CODES,
@@ -47,6 +55,7 @@ export type {
   FakeTransactionInit,
   FakeTransactionMeta,
 } from "./testing.cluster.history"
+export type { FakeAsset } from "./testing.cluster.address"
 export type { FakeExtension, FakeEntry, FakeParsed } from "./testing.cluster.state"
 export type { FakeSolanaTx } from "./testing.cluster.tx"
 
@@ -109,6 +118,9 @@ const DEFAULT_DECIMALS = 6
 
 const BLOCKHASH_SEED = utf8ToBytes("fake blockhash")
 
+/** How many slots Helius's index is behind the cluster unless a test sets `indexedSlot`. */
+const INDEX_LAG = 3n
+
 /** The blockhash of block `height`: the same one every time, and a different one for each height. */
 function blockhashAt(height: bigint): string {
   const bytes = new Uint8Array(8)
@@ -125,7 +137,9 @@ function blockhashAt(height: bigint): string {
  * knows no Token-2022 extension's effect on a transfer, and preflights a transaction's signatures, blockhash and fee
  * payer only, so one whose instructions would fail is accepted and lands with its error, as with `skipPreflight`.
  *
- * Setup: `setBalance`, `setAccount`, `addMint`, `addTokenAccount`, `addAssociatedTokenAccount`, `addMetadata`. Control:
+ * Setup: `setBalance`, `setAccount`, `addMint`, `addTokenAccount`, `addAssociatedTokenAccount`, `addMetadata`, `addAsset`
+ * (what Helius's index lists; `getAssetsByOwner` and `getTransactionsForAddress` answer only a client made with a Helius
+ * key, whose URL is on `helius-rpc.com`, and are unknown methods to any other). Control:
  * `land`, `advance`, `failSend`, `inject`, `revertWhen`, `onRequest`, and the fields `blockHeight`, `lamportsPerByte`,
  * `priorityFees` and `accountPriorityFees`. History: every transaction that lands is kept, and `addTransaction`,
  * `skipSlot`, `pruneBefore` and `setRewards` add to it, so that `getTransaction` and `getBlock` answer. A request that
@@ -145,6 +159,8 @@ export class FakeSolanaCluster {
   revertWhen: (tx: FakeSolanaTx) => boolean = () => false
   /** Called with every request before the cluster answers it, so a test can `advance` the slot between two reads. */
   onRequest: (request: FakeRpcRequest) => void = () => {}
+  /** The slot Helius's index is complete up to, which `getAssetsByOwner` answers; a few slots behind the cluster by default. */
+  indexedSlot: bigint | undefined
   readonly fetch: FetchLike
   /** Every request received, in order. */
   readonly requests: FakeRpcRequest[]
@@ -152,6 +168,7 @@ export class FakeSolanaCluster {
   #pool: FakeSolanaTx[] = []
   readonly #statuses = new Map<string, Status>()
   readonly #history = new FakeHistory()
+  readonly #assets = new Map<string, FakeAsset[]>()
   readonly #sendFailures: SendFailure[] = []
   readonly #injected = new Map<string, (FakeRpcAnswer | "timeout")[]>()
 
@@ -163,7 +180,11 @@ export class FakeSolanaCluster {
       method,
       (request: FakeRpcRequest) => this.#serve(method, request, run),
     ])
-    const rpc = fakeRpc(Object.fromEntries(methods))
+    const heliusMethods = Object.entries(this.#heliusHandlers()).map(([method, run]) => [
+      method,
+      (request: FakeRpcRequest) => this.#serveHelius(request, run),
+    ])
+    const rpc = fakeRpc(Object.fromEntries([...methods, ...heliusMethods]))
     this.fetch = rpc.fetch
     this.requests = rpc.requests
   }
@@ -287,6 +308,12 @@ export class FakeSolanaCluster {
   entryAt(address: string): FakeEntry | undefined {
     const entry = this.#accounts.get(address)
     return entry === undefined ? undefined : structuredClone(entry)
+  }
+
+  /** Puts an asset in the list Helius's index gives `owner`, which only a client made with a Helius key can read. */
+  addAsset(owner: string, asset: FakeAsset): this {
+    this.#assets.set(owner, [...(this.#assets.get(owner) ?? []), asset])
+    return this
   }
 
   /** Puts a transaction that has landed in its slot's block, so that `getTransaction` and `getBlock` answer it and its signature has a status. */
@@ -454,6 +481,26 @@ export class FakeSolanaCluster {
     }
   }
 
+  /** Answers a method only Helius has, and only to a client made with its key (a Helius URL); anywhere else it is an unknown method. */
+  #serveHelius(
+    request: FakeRpcRequest,
+    run: (params: unknown) => FakeRpcAnswer,
+  ): FakeRpcAnswer | Promise<FakeRpcAnswer> {
+    this.onRequest(request)
+    if (!isHeliusUrl(request.url)) return METHOD_NOT_FOUND
+    const injected = this.#injected.get(request.method)?.shift()
+    if (injected === "timeout") return never()
+    return injected ?? run(request.params)
+  }
+
+  #heliusHandlers(): Record<string, (params: unknown) => FakeRpcAnswer> {
+    return {
+      getAssetsByOwner: (params) => assetsByOwner(this.#assets, this.indexedSlot ?? this.slot - INDEX_LAG, params),
+      getTransactionsForAddress: (params) =>
+        transactionsForAddress(this.#history.all(), Array.isArray(params) ? params : []),
+    }
+  }
+
   #serve(method: string, request: FakeRpcRequest, run: Handler): FakeRpcAnswer | Promise<FakeRpcAnswer> {
     this.onRequest(request)
     const injected = this.#injected.get(method)?.shift()
@@ -480,6 +527,7 @@ export class FakeSolanaCluster {
       getRecentPrioritizationFees: (params) => prioritizationFees(params, this.#feeClock()),
       getFeeForMessage: (params) => feeForMessage(params, this.#feeClock()),
       getTransaction: (params) => this.#history.transaction(params),
+      getSignaturesForAddress: (params) => signaturesForAddress(this.#history.all(), params),
       getBlock: (params) =>
         this.#history.block(params, {
           slot: this.slot,

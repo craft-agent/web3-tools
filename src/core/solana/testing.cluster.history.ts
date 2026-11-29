@@ -87,7 +87,7 @@ function signaturesOf({ signature, message }: FakeTransactionInit): string[] {
 }
 
 /** The transaction and its meta as `getTransaction` and `getBlock` answer them in `json`. */
-function recordJson(init: FakeTransactionInit): Record<string, unknown> {
+export function recordJson(init: FakeTransactionInit): Record<string, unknown> {
   const { message, meta } = init
   const { header } = message
   const isV0 = message.version === "0"
@@ -148,6 +148,11 @@ export class FakeHistory {
   /** Records a landed transaction, in the order it landed within its slot. */
   add(init: FakeTransactionInit): void {
     this.#transactions.set(init.signature, init)
+  }
+
+  /** Every transaction recorded, in the order it was added. */
+  all(): FakeTransactionInit[] {
+    return [...this.#transactions.values()]
   }
 
   /** Makes `slot` a slot with no block. */
