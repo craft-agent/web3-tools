@@ -46,8 +46,15 @@ function entryBody(entry: FakePriceEntry): Record<string, number> {
   }
 }
 
-function listOf(value: string | undefined): string[] {
-  return value ? value.split(",").map((item) => item.toLowerCase()) : []
+/** The one platform whose addresses the fake tells apart by case, as CoinGecko does Solana's. */
+const CASE_SENSITIVE_PLATFORM = "solana"
+
+function listOf(value: string | undefined, caseSensitive = false): string[] {
+  return value ? value.split(",").map((item) => (caseSensitive ? item : item.toLowerCase())) : []
+}
+
+function tokenKey(platform: string, address: string): string {
+  return `${platform}:${platform === CASE_SENSITIVE_PLATFORM ? address : address.toLowerCase()}`
 }
 
 /**
@@ -92,9 +99,9 @@ export class FakeCoinGecko {
     return this
   }
 
-  /** Gives the token at `address` on `platform` (`ethereum`, `base`) a price. */
+  /** Gives the token at `address` on `platform` (`ethereum`, `base`, `solana`) a price; Solana's addresses keep their case. */
   addToken(platform: string, address: string, entry: FakePriceEntry): this {
-    this.#tokens.set(`${platform}:${address.toLowerCase()}`, entry)
+    this.#tokens.set(tokenKey(platform, address), entry)
     return this
   }
 
@@ -144,14 +151,14 @@ export class FakeCoinGecko {
   }
 
   #tokenPrices(platform: string, request: FakeHttpRequest): FakeHttpAnswer {
-    const addresses = listOf(request.query.contract_addresses)
+    const addresses = listOf(request.query.contract_addresses, platform === CASE_SENSITIVE_PLATFORM)
     if (this.tokenLimit !== undefined && addresses.length > this.tokenLimit) {
       const message = `Number of contract addresses in the request exceeds the allowed limit of ${this.tokenLimit} contract address.`
       return { status: BAD_REQUEST, body: { error_code: PRICE_ERROR, status: { error_message: message } } }
     }
     const body = Object.fromEntries(
       addresses.flatMap((address) => {
-        const entry = this.#tokens.get(`${platform}:${address}`)
+        const entry = this.#tokens.get(tokenKey(platform, address))
         return entry ? [[address, entryBody(entry)]] : []
       }),
     )
@@ -184,5 +191,63 @@ export class FakeCoinGecko {
         platforms: platforms ?? {},
       })),
     }
+  }
+}
+
+/** Where the fake Jupiter answers. */
+export const JUPITER_HOST = "api.jup.ag"
+
+/** The most mints the real `/price/v3` takes in one request; the fake refuses more with 400. */
+const JUPITER_MAX_IDS = 50
+
+/** What the fake says of a Jupiter price; every part but `usdPrice` is optional. */
+export type FakeJupiterEntry = {
+  usdPrice: number
+  /** The liquidity in USD behind the price. */
+  liquidity?: number
+  /** The 24 hour change in percent. */
+  priceChange24h?: number
+}
+
+/**
+ * A stand-in for Jupiter's Price API v3 on `fakeHttp`: it holds prices by mint (case-sensitive), leaves out a mint it
+ * holds none for (as the real one does), refuses more than 50 ids with 400, can fail with a status or never answer, and
+ * records every request.
+ */
+export class FakeJupiter {
+  readonly fetch: FetchLike
+  readonly requests: FakeHttpRequest[]
+  readonly #prices = new Map<string, FakeJupiterEntry>()
+  #failure: PriceFailure | undefined
+
+  constructor() {
+    const http = fakeHttp({
+      [routeKey("GET", JUPITER_HOST, "/price/v3")]: (_url, request) => this.#answer(request),
+    })
+    this.fetch = http.fetch
+    this.requests = http.requests
+  }
+
+  /** Gives the token at `mint` a price. */
+  addToken(mint: string, entry: FakeJupiterEntry): this {
+    this.#prices.set(mint, entry)
+    return this
+  }
+
+  /** Makes every call fail as `failure` says; `undefined` takes the failure away. */
+  fail(failure: PriceFailure | undefined): this {
+    this.#failure = failure
+    return this
+  }
+
+  #answer(request: FakeHttpRequest): FakeHttpAnswer {
+    if (this.#failure !== undefined) return this.#failure === "timeout" ? "timeout" : { status: this.#failure }
+    const ids = request.query.ids?.split(",") ?? []
+    if (ids.length > JUPITER_MAX_IDS) return { status: BAD_REQUEST }
+    const priced = ids.flatMap((mint) => {
+      const entry = this.#prices.get(mint)
+      return entry === undefined ? [] : [[mint, { blockId: 1, decimals: 6, ...entry }] as const]
+    })
+    return { json: Object.fromEntries(priced) }
   }
 }

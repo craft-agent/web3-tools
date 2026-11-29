@@ -38,6 +38,11 @@ describe("the Solana chain table", () => {
     expect(devnet.native).toEqual(solanaChain("solana").native)
     expect(devnet.native).toEqual({ symbol: "SOL", decimals: 9 })
   })
+
+  test("mainnet names CoinGecko's solana platform and coin, and devnet, whose tokens have no price, names none", () => {
+    expect(solanaChain("solana").coingecko).toEqual({ platform: "solana", coin: "solana" })
+    expect(solanaChain("solana-devnet").coingecko).toBeUndefined()
+  })
 })
 
 describe("the Solana programs", () => {

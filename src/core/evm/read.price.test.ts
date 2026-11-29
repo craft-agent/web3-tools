@@ -29,6 +29,7 @@ describe("price: the native coin and a token", () => {
         change_24h_pct: 1.23,
         market_cap_usd: "200000000000.00",
         as_of: "2023-11-14T22:13:20Z",
+        liquidity_usd: null,
         source: "CoinGecko",
       },
     })

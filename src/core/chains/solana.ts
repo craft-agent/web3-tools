@@ -1,5 +1,5 @@
 import { ToolError } from "../errors"
-import type { NativeCoin } from "./evm"
+import type { CoinGeckoRef, NativeCoin } from "./evm"
 
 /** One Solana cluster of the fixed table. */
 export type SolanaChain = {
@@ -17,6 +17,8 @@ export type SolanaChain = {
   readonly rpc: string
   /** Helius's network, as in `https://<network>.helius-rpc.com`. */
   readonly helius: "mainnet" | "devnet"
+  /** CoinGecko's platform and native coin id; absent on a testnet, whose tokens have no price. */
+  readonly coingecko?: CoinGeckoRef
 }
 
 const SOL: NativeCoin = { symbol: "SOL", decimals: 9 }
@@ -32,6 +34,7 @@ export const SOLANA_CHAINS = [
     explorer: "https://explorer.solana.com",
     rpc: "https://api.mainnet-beta.solana.com",
     helius: "mainnet",
+    coingecko: { platform: "solana", coin: "solana" },
   },
   {
     key: "solana-devnet",

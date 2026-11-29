@@ -1,7 +1,7 @@
 import { ToolError } from "../errors"
 import { isPlainObject } from "../rpc/mask"
 import { TtlCache } from "./cache"
-import { coinGeckoService, coinPrices, failureReason, nowOf, type PriceDeps } from "./coingecko"
+import { coinGeckoService, coinPrices, failureReason, nowOf, type AddressCase, type PriceDeps } from "./coingecko"
 import type { Price } from "./schema"
 
 /** The coins a search names that are priced and have their platforms looked up. */
@@ -16,11 +16,13 @@ const LIST_ENTRY = "coins"
 
 /**
  * What `/coins/list?include_platform=true` says: a coin id's contract address on each CoinGecko asset platform, and
- * the contract addresses (lowercase) CoinGecko lists on each platform.
+ * the contract addresses CoinGecko lists on each platform, as it writes them, and the same lowercased for the platforms
+ * asked for that way (filled on demand).
  */
 type CoinList = {
   platforms: ReadonlyMap<string, Readonly<Record<string, string>>>
   listed: ReadonlyMap<string, ReadonlySet<string>>
+  lowercased: Map<string, ReadonlySet<string>>
 }
 
 const listCache = new TtlCache<CoinList>(COIN_LIST_TTL_MS, COIN_LIST_ENTRIES)
@@ -96,20 +98,32 @@ async function coinList(deps: PriceDeps): Promise<CoinList> {
     const held = platformsOf(entry.platforms)
     platforms.set(entry.id, held)
     for (const [platform, address] of Object.entries(held)) {
-      listed.set(platform, (listed.get(platform) ?? new Set<string>()).add(address.toLowerCase()))
+      listed.set(platform, (listed.get(platform) ?? new Set<string>()).add(address))
     }
   }
-  const list = { platforms, listed }
+  const list = { platforms, listed, lowercased: new Map<string, ReadonlySet<string>>() }
   listCache.set(LIST_ENTRY, list, now)
   return list
 }
 
 /**
- * The contract addresses (lowercase) CoinGecko lists on `platform`, from the same `/coins/list?include_platform=true`
- * a search reads, kept for an hour. A list that cannot be read throws a `ToolError` naming CoinGecko.
+ * The contract addresses CoinGecko lists on `platform` (lowercase, or as CoinGecko writes them when the platform is
+ * `caseSensitive`), from the same `/coins/list?include_platform=true` a search reads, kept for an hour. A list that
+ * cannot be read throws a `ToolError` naming CoinGecko.
  */
-export async function listedAddresses(platform: string, deps: PriceDeps = {}): Promise<ReadonlySet<string>> {
-  return (await coinList(deps)).listed.get(platform) ?? new Set()
+export async function listedAddresses(
+  platform: string,
+  deps: PriceDeps = {},
+  { caseSensitive = false }: AddressCase = {},
+): Promise<ReadonlySet<string>> {
+  const list = await coinList(deps)
+  const listed = list.listed.get(platform) ?? new Set<string>()
+  if (caseSensitive) return listed
+  const kept = list.lowercased.get(platform)
+  if (kept) return kept
+  const lowercased = new Set([...listed].map((address) => address.toLowerCase()))
+  list.lowercased.set(platform, lowercased)
+  return lowercased
 }
 
 /**

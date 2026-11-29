@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, test } from "bun:test"
 import { resetPriceCache } from "./cache"
-import { searchCoins } from "./coingecko.search"
+import { listedAddresses, searchCoins } from "./coingecko.search"
 import { FakeCoinGecko, type FakeCoin } from "./testing"
 
 beforeEach(resetPriceCache)
@@ -114,5 +114,32 @@ describe("searchCoins", () => {
     fake.fail("price", 429)
     const result = await searchCoins("usdc", deps)
     expect(result.candidates[0]?.price).toMatchObject({ status: "not_read" })
+  })
+})
+
+describe("listedAddresses", () => {
+  const MIXED = "0xA0B86991c6218b36c1d19D4a2e9Eb0cE3606eB48"
+  const MINT = "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v"
+
+  function listed() {
+    const { fake, deps } = setup([])
+    fake.setCoinList([{ id: "usd-coin", name: "USDC", symbol: "USDC", platforms: { ethereum: MIXED, solana: MINT } }])
+    return { fake, deps }
+  }
+
+  test("addresses are lowercase, and a case-sensitive platform keeps them as CoinGecko writes them", async () => {
+    const { deps } = listed()
+
+    expect(await listedAddresses("ethereum", deps)).toEqual(new Set([MIXED.toLowerCase()]))
+    expect(await listedAddresses("solana", deps, { caseSensitive: true })).toEqual(new Set([MINT]))
+    expect(await listedAddresses("ethereum", deps, { caseSensitive: true })).toEqual(new Set([MIXED]))
+    expect(await listedAddresses("nowhere", deps)).toEqual(new Set())
+  })
+
+  test("the list is read once for both", async () => {
+    const { fake, deps } = listed()
+    await listedAddresses("ethereum", deps)
+    await listedAddresses("solana", deps, { caseSensitive: true })
+    expect(fake.requestsTo("/coins/list")).toHaveLength(1)
   })
 })
