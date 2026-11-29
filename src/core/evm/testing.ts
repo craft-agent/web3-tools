@@ -89,7 +89,7 @@ const REPLACEMENT_PERCENT = 110n
  * mines, and runs the fixed calls of `calls.ts` and the reads of `reads.ts` only. Every chain holds Multicall3
  * at its table address, unless `hasMulticall` is off.
  *
- * Setup: `setBalance`, `setNonce`, `setStorage`, `addContract`, `addErc20`, `addErc721`, `addErc1155`,
+ * Setup: `setBalance`, `setNonce`, `setStorage`, `setCode`, `addContract`, `addErc20`, `addErc721`, `addErc1155`,
  * `addEnsName`, `addOffchainEnsName` (ENS's Universal Resolver, which every fake chain holds). Control: `mine`,
  * `failSend`, `inject`, `autoMineAfterPolls`, `estimateRevert`, `revertWhen`, `historyFrom`, `safeLag`,
  * `finalizedLag`, `hasMulticall`. Assertions: `requests`, `requestsOf`, `stateBlocks`, `pending`, `receiptOf`,
@@ -131,6 +131,7 @@ export class FakeEvmChain {
   readonly #contracts = new Map<string, FakeContract>()
   readonly #ens = new Map<string, FakeEnsEntry>()
   readonly #storage = new Map<string, string>()
+  readonly #code = new Map<string, string>()
   readonly #pool: FakeTx[] = []
   readonly #mined = new Map<string, FakeReceipt>()
   readonly #blocks = new Map<bigint, string[]>()
@@ -172,6 +173,12 @@ export class FakeEvmChain {
   /** Sets the word at storage `slot` of `address`; a slot and a value are numbers or `0x` hex, and an unset one reads as 0. */
   setStorage(address: string, slot: bigint | string, value: bigint | string): this {
     this.#storage.set(storageKey(address, BigInt(slot)), `0x${word(BigInt(value))}`)
+    return this
+  }
+
+  /** Sets the code `eth_getCode` answers for `address` (`0x` hex), whatever else the fake holds there: a minimal proxy, an EIP-7702 delegation. */
+  setCode(address: string, code: string): this {
+    this.#code.set(addressKey(address), code.toLowerCase())
     return this
   }
 
@@ -481,7 +488,10 @@ export class FakeEvmChain {
           quantity(tag === "pending" ? this.#pendingNonce(String(address)) : this.nonceOf(String(address))),
         ),
       eth_getCode: ([address, tag]) =>
-        this.#atState(tag, () => ({ result: this.#hasCode(String(address)) ? CONTRACT_CODE : "0x" })),
+        this.#atState(tag, () => ({
+          result:
+            this.#code.get(addressKey(String(address))) ?? (this.#hasCode(String(address)) ? CONTRACT_CODE : "0x"),
+        })),
       eth_getStorageAt: ([address, slot, tag]) =>
         this.#atState(tag, () => ({
           result: this.#storage.get(storageKey(String(address), BigInt(String(slot)))) ?? `0x${word(0n)}`,

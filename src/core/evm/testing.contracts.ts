@@ -59,7 +59,10 @@ export type FakeErc1155 = {
 /** A contract the fake gives code and nothing else: every call to it answers nothing. */
 export type FakePlainContract = { kind: "plain" }
 
-export type FakeContract = FakeErc20 | FakeErc721 | FakeErc1155 | FakePlainContract
+/** A contract that answers fixed return data (`0x` hex) by selector (8 lower case hex digits, without `0x`), and reverts for any other call. */
+export type FakeStaticContract = { kind: "static"; answers: Map<string, string> }
+
+export type FakeContract = FakeErc20 | FakeErc721 | FakeErc1155 | FakePlainContract | FakeStaticContract
 
 /** An ERC-20 as a test describes it; every part is optional (18 decimals, symbol "TKN", `transfer` true). Addresses are in any case. */
 export type Erc20Init = {
@@ -283,6 +286,10 @@ export function runContractCall(contract: FakeContract, caller: string, data: st
   switch (contract.kind) {
     case "plain":
       return { returns: NOTHING }
+    case "static": {
+      const answer = bytes && contract.answers.get(bytesToHex(bytes.subarray(0, SELECTOR_BYTES)))
+      return answer === undefined ? revert() : { returns: answer }
+    }
     case "erc20":
       return dispatch(ERC20, contract, caller, bytes)
     case "erc721":
