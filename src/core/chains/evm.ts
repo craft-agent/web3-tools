@@ -11,6 +11,9 @@ export type FeeModel = "gas" | "linea" | "op" | "mantle" | "scroll"
 /** A chain's native coin. */
 export type NativeCoin = { readonly symbol: string; readonly decimals: number }
 
+/** How CoinGecko names a chain: its asset platform, which prices tokens by contract, and the id of its native coin. */
+export type CoinGeckoRef = { readonly platform: string; readonly coin: string }
+
 /** One EVM chain of the fixed table. */
 export type EvmChain = {
   /** The name a call gives the chain by. */
@@ -31,6 +34,10 @@ export type EvmChain = {
   readonly nativeToken?: string
   /** Multicall3's address where it is deployed, which batches the reads of one block; absent where it is not. */
   readonly multicall?: string
+  /** CoinGecko's platform and native coin id (from its `/asset_platforms`); absent on a testnet, whose tokens have no price. */
+  readonly coingecko?: CoinGeckoRef
+  /** Uniswap's Permit2, which sits at the same address on every chain; whether it holds code at a block is read, not assumed. */
+  readonly permit2?: string
 }
 
 const ETH: NativeCoin = { symbol: "ETH", decimals: 18 }
@@ -40,6 +47,9 @@ export const MULTICALL3_ADDRESS = "0xcA11bde05977b3631167028862bE2a173976CA11"
 
 /** Multicall3 on ZKsync Era and its testnet, where the usual address cannot be deployed to. */
 export const MULTICALL3_ZKSYNC_ADDRESS = "0xF9cda624FBC7e059355ce98a31693d299FACd963"
+
+/** Uniswap's Permit2, deployed by CREATE2 at the same address on every chain of the table. */
+export const PERMIT2_ADDRESS = "0x000000000022D473030F116dDEE9F6B43aC78BA3"
 
 /** Celo's native coin as an ERC-20 (`GoldToken`), at the same address on mainnet and Celo Sepolia. */
 const CELO_AS_ERC20 = "0x471EcE3750Da237f93B8E339c536989b8978a438"
@@ -55,8 +65,10 @@ export const EVM_CHAINS = [
     explorer: "https://etherscan.io",
     rpc: "https://ethereum-rpc.publicnode.com",
     alchemy: "eth-mainnet",
+    coingecko: { platform: "ethereum", coin: "ethereum" },
     multicall: MULTICALL3_ADDRESS,
     fee: "gas",
+    permit2: PERMIT2_ADDRESS,
   },
   {
     key: "base",
@@ -67,8 +79,10 @@ export const EVM_CHAINS = [
     explorer: "https://basescan.org",
     rpc: "https://mainnet.base.org",
     alchemy: "base-mainnet",
+    coingecko: { platform: "base", coin: "ethereum" },
     multicall: MULTICALL3_ADDRESS,
     fee: "op",
+    permit2: PERMIT2_ADDRESS,
   },
   {
     key: "arbitrum",
@@ -79,8 +93,10 @@ export const EVM_CHAINS = [
     explorer: "https://arbiscan.io",
     rpc: "https://arb1.arbitrum.io/rpc",
     alchemy: "arb-mainnet",
+    coingecko: { platform: "arbitrum-one", coin: "ethereum" },
     multicall: MULTICALL3_ADDRESS,
     fee: "gas",
+    permit2: PERMIT2_ADDRESS,
   },
   {
     key: "optimism",
@@ -91,8 +107,10 @@ export const EVM_CHAINS = [
     explorer: "https://optimistic.etherscan.io",
     rpc: "https://mainnet.optimism.io",
     alchemy: "opt-mainnet",
+    coingecko: { platform: "optimistic-ethereum", coin: "ethereum" },
     multicall: MULTICALL3_ADDRESS,
     fee: "op",
+    permit2: PERMIT2_ADDRESS,
   },
   {
     key: "polygon",
@@ -103,8 +121,10 @@ export const EVM_CHAINS = [
     explorer: "https://polygonscan.com",
     rpc: "https://polygon.drpc.org",
     alchemy: "polygon-mainnet",
+    coingecko: { platform: "polygon-pos", coin: "polygon-ecosystem-token" },
     multicall: MULTICALL3_ADDRESS,
     fee: "gas",
+    permit2: PERMIT2_ADDRESS,
   },
   {
     key: "bnb",
@@ -115,8 +135,10 @@ export const EVM_CHAINS = [
     explorer: "https://bscscan.com",
     rpc: "https://bsc-dataseed.bnbchain.org",
     alchemy: "bnb-mainnet",
+    coingecko: { platform: "binance-smart-chain", coin: "binancecoin" },
     multicall: MULTICALL3_ADDRESS,
     fee: "gas",
+    permit2: PERMIT2_ADDRESS,
   },
   {
     key: "avalanche",
@@ -127,8 +149,10 @@ export const EVM_CHAINS = [
     explorer: "https://snowtrace.io",
     rpc: "https://api.avax.network/ext/bc/C/rpc",
     alchemy: "avax-mainnet",
+    coingecko: { platform: "avalanche", coin: "avalanche-2" },
     multicall: MULTICALL3_ADDRESS,
     fee: "gas",
+    permit2: PERMIT2_ADDRESS,
   },
   {
     key: "linea",
@@ -139,8 +163,10 @@ export const EVM_CHAINS = [
     explorer: "https://lineascan.build",
     rpc: "https://rpc.linea.build",
     alchemy: "linea-mainnet",
+    coingecko: { platform: "linea", coin: "ethereum" },
     multicall: MULTICALL3_ADDRESS,
     fee: "linea",
+    permit2: PERMIT2_ADDRESS,
   },
   {
     key: "scroll",
@@ -151,8 +177,10 @@ export const EVM_CHAINS = [
     explorer: "https://scrollscan.com",
     rpc: "https://rpc.scroll.io",
     alchemy: "scroll-mainnet",
+    coingecko: { platform: "scroll", coin: "ethereum" },
     multicall: MULTICALL3_ADDRESS,
     fee: "scroll",
+    permit2: PERMIT2_ADDRESS,
   },
   {
     key: "zksync",
@@ -163,8 +191,10 @@ export const EVM_CHAINS = [
     explorer: "https://explorer.zksync.io",
     rpc: "https://mainnet.era.zksync.io",
     alchemy: "zksync-mainnet",
+    coingecko: { platform: "zksync", coin: "ethereum" },
     multicall: MULTICALL3_ZKSYNC_ADDRESS,
     fee: "gas",
+    permit2: PERMIT2_ADDRESS,
   },
   {
     key: "unichain",
@@ -175,8 +205,10 @@ export const EVM_CHAINS = [
     explorer: "https://uniscan.xyz",
     rpc: "https://mainnet.unichain.org",
     alchemy: "unichain-mainnet",
+    coingecko: { platform: "unichain", coin: "ethereum" },
     multicall: MULTICALL3_ADDRESS,
     fee: "op",
+    permit2: PERMIT2_ADDRESS,
   },
   {
     key: "gnosis",
@@ -187,8 +219,10 @@ export const EVM_CHAINS = [
     explorer: "https://gnosisscan.io",
     rpc: "https://rpc.gnosischain.com",
     alchemy: "gnosis-mainnet",
+    coingecko: { platform: "xdai", coin: "xdai" },
     multicall: MULTICALL3_ADDRESS,
     fee: "gas",
+    permit2: PERMIT2_ADDRESS,
   },
   {
     key: "celo",
@@ -199,9 +233,11 @@ export const EVM_CHAINS = [
     explorer: "https://celoscan.io",
     rpc: "https://forno.celo.org",
     alchemy: "celo-mainnet",
+    coingecko: { platform: "celo", coin: "celo" },
     multicall: MULTICALL3_ADDRESS,
     fee: "op",
     nativeToken: CELO_AS_ERC20,
+    permit2: PERMIT2_ADDRESS,
   },
   {
     key: "mantle",
@@ -212,8 +248,10 @@ export const EVM_CHAINS = [
     explorer: "https://mantlescan.xyz",
     rpc: "https://rpc.mantle.xyz",
     alchemy: "mantle-mainnet",
+    coingecko: { platform: "mantle", coin: "mantle" },
     multicall: MULTICALL3_ADDRESS,
     fee: "mantle",
+    permit2: PERMIT2_ADDRESS,
   },
   {
     key: "sonic",
@@ -224,8 +262,10 @@ export const EVM_CHAINS = [
     explorer: "https://sonicscan.org",
     rpc: "https://rpc.soniclabs.com",
     alchemy: "sonic-mainnet",
+    coingecko: { platform: "sonic", coin: "sonic-3" },
     multicall: MULTICALL3_ADDRESS,
     fee: "gas",
+    permit2: PERMIT2_ADDRESS,
   },
   {
     key: "world-chain",
@@ -236,8 +276,10 @@ export const EVM_CHAINS = [
     explorer: "https://worldscan.org",
     rpc: "https://worldchain-mainnet.g.alchemy.com/public",
     alchemy: "worldchain-mainnet",
+    coingecko: { platform: "world-chain", coin: "ethereum" },
     multicall: MULTICALL3_ADDRESS,
     fee: "op",
+    permit2: PERMIT2_ADDRESS,
   },
   {
     key: "ink",
@@ -248,8 +290,10 @@ export const EVM_CHAINS = [
     explorer: "https://explorer.inkonchain.com",
     rpc: "https://rpc-gel.inkonchain.com",
     alchemy: "ink-mainnet",
+    coingecko: { platform: "ink", coin: "ethereum" },
     multicall: MULTICALL3_ADDRESS,
     fee: "op",
+    permit2: PERMIT2_ADDRESS,
   },
   {
     key: "zora",
@@ -260,8 +304,10 @@ export const EVM_CHAINS = [
     explorer: "https://explorer.zora.energy",
     rpc: "https://rpc.zora.energy",
     alchemy: "zora-mainnet",
+    coingecko: { platform: "zora-network", coin: "ethereum" },
     multicall: MULTICALL3_ADDRESS,
     fee: "op",
+    permit2: PERMIT2_ADDRESS,
   },
   {
     key: "sepolia",
@@ -275,6 +321,7 @@ export const EVM_CHAINS = [
     alchemy: "eth-sepolia",
     multicall: MULTICALL3_ADDRESS,
     fee: "gas",
+    permit2: PERMIT2_ADDRESS,
   },
   {
     key: "base-sepolia",
@@ -288,6 +335,7 @@ export const EVM_CHAINS = [
     alchemy: "base-sepolia",
     multicall: MULTICALL3_ADDRESS,
     fee: "op",
+    permit2: PERMIT2_ADDRESS,
   },
   {
     key: "arbitrum-sepolia",
@@ -301,6 +349,7 @@ export const EVM_CHAINS = [
     alchemy: "arb-sepolia",
     multicall: MULTICALL3_ADDRESS,
     fee: "gas",
+    permit2: PERMIT2_ADDRESS,
   },
   {
     key: "optimism-sepolia",
@@ -314,6 +363,7 @@ export const EVM_CHAINS = [
     alchemy: "opt-sepolia",
     multicall: MULTICALL3_ADDRESS,
     fee: "op",
+    permit2: PERMIT2_ADDRESS,
   },
   {
     key: "polygon-amoy",
@@ -327,6 +377,7 @@ export const EVM_CHAINS = [
     alchemy: "polygon-amoy",
     multicall: MULTICALL3_ADDRESS,
     fee: "gas",
+    permit2: PERMIT2_ADDRESS,
   },
   {
     key: "bnb-testnet",
@@ -340,6 +391,7 @@ export const EVM_CHAINS = [
     alchemy: "bnb-testnet",
     multicall: MULTICALL3_ADDRESS,
     fee: "gas",
+    permit2: PERMIT2_ADDRESS,
   },
   {
     key: "avalanche-fuji",
@@ -353,6 +405,7 @@ export const EVM_CHAINS = [
     alchemy: "avax-fuji",
     multicall: MULTICALL3_ADDRESS,
     fee: "gas",
+    permit2: PERMIT2_ADDRESS,
   },
   {
     key: "linea-sepolia",
@@ -366,6 +419,7 @@ export const EVM_CHAINS = [
     alchemy: "linea-sepolia",
     multicall: MULTICALL3_ADDRESS,
     fee: "linea",
+    permit2: PERMIT2_ADDRESS,
   },
   {
     key: "scroll-sepolia",
@@ -378,6 +432,7 @@ export const EVM_CHAINS = [
     rpc: "https://sepolia-rpc.scroll.io",
     multicall: MULTICALL3_ADDRESS,
     fee: "scroll",
+    permit2: PERMIT2_ADDRESS,
   },
   {
     key: "zksync-sepolia",
@@ -391,6 +446,7 @@ export const EVM_CHAINS = [
     alchemy: "zksync-sepolia",
     multicall: MULTICALL3_ZKSYNC_ADDRESS,
     fee: "gas",
+    permit2: PERMIT2_ADDRESS,
   },
   {
     key: "unichain-sepolia",
@@ -403,6 +459,7 @@ export const EVM_CHAINS = [
     rpc: "https://sepolia.unichain.org",
     alchemy: "unichain-sepolia",
     fee: "op",
+    permit2: PERMIT2_ADDRESS,
   },
   {
     key: "gnosis-chiado",
@@ -416,6 +473,7 @@ export const EVM_CHAINS = [
     alchemy: "gnosis-chiado",
     multicall: MULTICALL3_ADDRESS,
     fee: "gas",
+    permit2: PERMIT2_ADDRESS,
   },
   {
     key: "celo-sepolia",
@@ -429,6 +487,7 @@ export const EVM_CHAINS = [
     alchemy: "celo-sepolia",
     fee: "op",
     nativeToken: CELO_AS_ERC20,
+    permit2: PERMIT2_ADDRESS,
   },
   {
     key: "mantle-sepolia",
@@ -442,6 +501,7 @@ export const EVM_CHAINS = [
     alchemy: "mantle-sepolia",
     multicall: MULTICALL3_ADDRESS,
     fee: "mantle",
+    permit2: PERMIT2_ADDRESS,
   },
   {
     key: "sonic-testnet",
@@ -454,6 +514,7 @@ export const EVM_CHAINS = [
     rpc: "https://rpc.testnet.soniclabs.com",
     alchemy: "sonic-testnet",
     fee: "gas",
+    permit2: PERMIT2_ADDRESS,
   },
   {
     key: "world-chain-sepolia",
@@ -466,6 +527,7 @@ export const EVM_CHAINS = [
     rpc: "https://worldchain-sepolia.g.alchemy.com/public",
     alchemy: "worldchain-sepolia",
     fee: "op",
+    permit2: PERMIT2_ADDRESS,
   },
   {
     key: "ink-sepolia",
@@ -479,6 +541,7 @@ export const EVM_CHAINS = [
     alchemy: "ink-sepolia",
     multicall: MULTICALL3_ADDRESS,
     fee: "op",
+    permit2: PERMIT2_ADDRESS,
   },
   {
     key: "zora-sepolia",
@@ -492,6 +555,7 @@ export const EVM_CHAINS = [
     alchemy: "zora-sepolia",
     multicall: MULTICALL3_ADDRESS,
     fee: "op",
+    permit2: PERMIT2_ADDRESS,
   },
 ] as const satisfies readonly EvmChain[]
 

@@ -9,6 +9,7 @@ import {
   HYPERLIQUID_BRIDGE_ADDRESSES,
   MULTICALL3_ADDRESS,
   MULTICALL3_ZKSYNC_ADDRESS,
+  PERMIT2_ADDRESS,
   ensChainOf,
   evmChain,
   type EvmChain,
@@ -85,6 +86,39 @@ describe("the EVM chain table", () => {
     const withToken = chains.filter((chain) => chain.nativeToken !== undefined)
     expect(withToken.every((chain) => chain.key === "celo" || chain.mainnet === "celo")).toBe(true)
     expect(evmChain("celo").nativeToken).toBe("0x471EcE3750Da237f93B8E339c536989b8978a438")
+  })
+
+  test("every mainnet names CoinGecko's platform and native coin, as its /asset_platforms of 2026-11-29 gives them, and a testnet names none", () => {
+    const named = Object.fromEntries(
+      chains.filter((chain) => !chain.testnet).map((chain) => [chain.key, chain.coingecko] as const),
+    )
+    expect(named).toEqual({
+      ethereum: { platform: "ethereum", coin: "ethereum" },
+      base: { platform: "base", coin: "ethereum" },
+      arbitrum: { platform: "arbitrum-one", coin: "ethereum" },
+      optimism: { platform: "optimistic-ethereum", coin: "ethereum" },
+      polygon: { platform: "polygon-pos", coin: "polygon-ecosystem-token" },
+      bnb: { platform: "binance-smart-chain", coin: "binancecoin" },
+      avalanche: { platform: "avalanche", coin: "avalanche-2" },
+      linea: { platform: "linea", coin: "ethereum" },
+      scroll: { platform: "scroll", coin: "ethereum" },
+      zksync: { platform: "zksync", coin: "ethereum" },
+      unichain: { platform: "unichain", coin: "ethereum" },
+      gnosis: { platform: "xdai", coin: "xdai" },
+      celo: { platform: "celo", coin: "celo" },
+      mantle: { platform: "mantle", coin: "mantle" },
+      sonic: { platform: "sonic", coin: "sonic-3" },
+      "world-chain": { platform: "world-chain", coin: "ethereum" },
+      ink: { platform: "ink", coin: "ethereum" },
+      zora: { platform: "zora-network", coin: "ethereum" },
+    })
+    expect(chains.filter((chain) => chain.testnet && chain.coingecko !== undefined)).toEqual([])
+  })
+
+  test("Permit2 is the same valid address on every chain", () => {
+    expect(parseEvmAddress(PERMIT2_ADDRESS)).toBe(PERMIT2_ADDRESS)
+    expect(PERMIT2_ADDRESS).toBe("0x000000000022D473030F116dDEE9F6B43aC78BA3")
+    expect(chains.every((chain) => chain.permit2 === PERMIT2_ADDRESS)).toBe(true)
   })
 
   test("the keys list the table in order", () => {

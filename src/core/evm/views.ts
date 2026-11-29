@@ -6,6 +6,10 @@ const TOKEN_ID_LABEL = "token id"
 
 /** The first four bytes of the Keccak-256 of each signature of a read, as 8 hex digits. */
 export const VIEW_SELECTORS = {
+  /** `name()` */
+  name: "06fdde03",
+  /** `allowance(address owner, address token, address spender)`, of Permit2 */
+  permit2Allowance: "927da105",
   /** `decimals()` */
   decimals: "313ce567",
   /** `symbol()` */
@@ -32,6 +36,9 @@ export const VIEW_SELECTORS = {
   tokenRatio: "06f837d3",
 }
 
+/** The calldata of `name()`. */
+export const NAME_CALL = `0x${VIEW_SELECTORS.name}`
+
 /** The calldata of `decimals()`. */
 export const DECIMALS_CALL = `0x${VIEW_SELECTORS.decimals}`
 
@@ -52,6 +59,11 @@ export function balanceOfCall(owner: string): string {
 /** The calldata of `allowance(owner, spender)`. */
 export function allowanceCall(owner: string, spender: string): string {
   return `0x${VIEW_SELECTORS.allowance}${addressWord(owner)}${addressWord(spender)}`
+}
+
+/** The calldata of Permit2's `allowance(owner, token, spender)`, which answers `(uint160 amount, uint48 expiration, uint48 nonce)`. */
+export function permit2AllowanceCall(owner: string, token: string, spender: string): string {
+  return `0x${VIEW_SELECTORS.permit2Allowance}${addressWord(owner)}${addressWord(token)}${addressWord(spender)}`
 }
 
 /** The calldata of `ownerOf(tokenId)`. */
