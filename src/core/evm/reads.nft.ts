@@ -6,7 +6,7 @@ import { callView, LATEST_BLOCK, viewWord } from "./reads"
 import { erc1155BalanceOfCall, ownerOfCall, supportsInterfaceCall } from "./views"
 
 /** The ERC-165 interface ids a collection declares: ERC-721 and ERC-1155, as 8 hex digits. */
-const INTERFACE_IDS = { erc721: "80ac58cd", erc1155: "d9b67a26" } as const
+export const INTERFACE_IDS = { erc721: "80ac58cd", erc1155: "d9b67a26" } as const
 
 /** The two standards of an NFT collection, in the order they are asked for. */
 export type NftStandard = keyof typeof INTERFACE_IDS

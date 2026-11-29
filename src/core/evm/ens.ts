@@ -127,7 +127,7 @@ function addressOf(result: Uint8Array): string | undefined {
 }
 
 /** Whether a node's revert is EIP-3668's `OffchainLookup`, by its data or, from a node that puts it in the message, by the message. */
-function isOffchainLookup({ message, data }: { message: string; data?: unknown }): boolean {
+export function isOffchainLookup({ message, data }: { message: string; data?: unknown }): boolean {
   const selector = `0x${ENS_SELECTORS.offchainLookup}`
   return (
     (typeof data === "string" && data.toLowerCase().startsWith(selector)) || message.toLowerCase().includes(selector)

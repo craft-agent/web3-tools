@@ -26,7 +26,8 @@ export interface PinnedBlock {
   readonly timestamp: number
 }
 
-const HASH_PATTERN = /^0x[0-9a-fA-F]{64}$/
+/** A 32-byte hash (a block's, a transaction's or a log topic): `0x` and 64 hex digits. */
+export const HASH_PATTERN = /^0x[0-9a-fA-F]{64}$/
 const MISSING_BLOCK_MESSAGE = /not found|unknown block|not (?:yet )?(?:mined|available)|too high|future|beyond/i
 const NO_HISTORY_MESSAGE =
   /missing trie node|header not found|state histories haven't been fully indexed|historical state .*not available|pruned|archive/i
@@ -54,20 +55,42 @@ function refused(client: JsonRpcClient, arg: BlockArg, error: unknown): unknown 
   )
 }
 
+/** Whether `text` is a block hash: `0x` and 64 hex digits. */
+export function isBlockHash(text: string): boolean {
+  return HASH_PATTERN.test(text)
+}
+
+/**
+ * The block `arg` names as the node answers it, with its transactions as objects when `full` is true. A number the
+ * chain has not reached, or a block it does not have, is `not_found`; a tag the node refuses is `invalid_argument`
+ * quoting its refusal.
+ */
+export async function fetchBlock(client: JsonRpcClient, arg: BlockArg, full = false): Promise<unknown> {
+  const asked = typeof arg === "number" ? quantityHex(BigInt(arg)) : arg
+  let block: unknown
+  try {
+    block = await client.call<unknown>("eth_getBlockByNumber", [asked, full])
+  } catch (error) {
+    throw refused(client, arg, error)
+  }
+  if (block === null) throw notAYetBlock(client, arg)
+  return block
+}
+
+/** The block with the hash `hash` as the node answers it, with its transactions as objects when `full` is true; a block the node does not have is `not_found`. */
+export async function fetchBlockByHash(client: JsonRpcClient, hash: string, full = false): Promise<unknown> {
+  const block = await client.call<unknown>("eth_getBlockByHash", [hash, full])
+  if (block === null) throw new ToolError("not_found", `Block ${hash} is not on ${client.name}.`)
+  return block
+}
+
 /**
  * Reads the block `arg` names once and returns its number, hash and time, for every read of the call to use.
  * A number the chain has not reached, or a block it does not have, is `not_found`; a tag the node refuses
  * is `invalid_argument` quoting its refusal.
  */
 export async function resolveBlock(client: JsonRpcClient, arg: BlockArg): Promise<PinnedBlock> {
-  const asked = typeof arg === "number" ? quantityHex(BigInt(arg)) : arg
-  let block: unknown
-  try {
-    block = await client.call<unknown>("eth_getBlockByNumber", [asked, false])
-  } catch (error) {
-    throw refused(client, arg, error)
-  }
-  if (block === null) throw notAYetBlock(client, arg)
+  const block = await fetchBlock(client, arg)
   if (!isPlainObject(block) || typeof block.hash !== "string" || !HASH_PATTERN.test(block.hash)) {
     throw notABlock(client)
   }

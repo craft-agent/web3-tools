@@ -51,6 +51,14 @@ export function parseQuantity(client: JsonRpcClient, value: unknown, what: strin
   return BigInt(value)
 }
 
+export function optionalQuantity(client: JsonRpcClient, value: unknown, what: string): bigint | null {
+  return value === undefined || value === null ? null : parseQuantity(client, value, what)
+}
+
+export function notAnswer(client: JsonRpcClient, method: string, what: string): ToolError {
+  return new ToolError("upstream_error", `${client.name} answered ${method} with something that is not ${what}.`)
+}
+
 type CallInput = Partial<Pick<EvmCall, "from" | "value">> & Pick<EvmCall, "to" | "data">
 
 /** The call object `eth_call` and `eth_estimateGas` take. */
@@ -148,7 +156,8 @@ export async function latestBaseFee(client: JsonRpcClient): Promise<bigint> {
   return fee === undefined || fee === null ? 0n : parseQuantity(client, fee, "the block's baseFeePerGas")
 }
 
-function isUnsupported(error: unknown): boolean {
+/** Whether `error` is a node saying it does not have the method (JSON-RPC code -32601, or a message that says so). */
+export function isUnsupported(error: unknown): boolean {
   return (
     error instanceof RpcRefusal && (error.rpc.code === UNSUPPORTED_CODE || UNSUPPORTED_MESSAGE.test(error.rpc.message))
   )
@@ -220,7 +229,11 @@ export async function viewWord(
   return readWord(bytes, 0)
 }
 
-function decodeSymbol(bytes: Uint8Array): string | null {
+/**
+ * The symbol `symbol()` answered in `bytes`: an ABI string or `bytes32` (trailing zeros trimmed); `null` when it is
+ * empty, longer than 256 bytes or cannot be decoded.
+ */
+export function decodeSymbol(bytes: Uint8Array): string | null {
   let text: string | undefined
   if (bytes.length === WORD_BYTES) {
     let end = bytes.length

@@ -3,7 +3,7 @@ import { ToolError } from "../errors"
 import type { JsonRpcClient } from "../rpc/client"
 import { isPlainObject } from "../rpc/mask"
 import type { Lookup } from "../write/wait"
-import { parseQuantity } from "./reads"
+import { notAnswer, parseQuantity } from "./reads"
 
 /** The result of a transaction that landed: whether it succeeded, and its block. */
 export type MinedReceipt = { status: 0 | 1; block: bigint }
@@ -21,14 +21,8 @@ export function stillWaiting(chain: EvmChain, hash: string): ToolError {
   )
 }
 
-function notAnswer(client: JsonRpcClient, method: string, what: string): ToolError {
-  return new ToolError("upstream_error", `${client.name} answered ${method} with something that is not ${what}.`)
-}
-
-/** The receipt of the transaction `hash`; `null` while the node has none. */
-export async function findReceipt(client: JsonRpcClient, hash: string): Promise<MinedReceipt | null> {
-  const answer = await client.call<unknown>("eth_getTransactionReceipt", [hash])
-  if (answer === null) return null
+/** The status and block of `answer`, an `eth_getTransactionReceipt` answer that is not `null`; anything else is `upstream_error`. */
+export function minedReceiptOf(client: JsonRpcClient, answer: unknown): MinedReceipt {
   if (!isPlainObject(answer)) throw notAnswer(client, "eth_getTransactionReceipt", "a receipt")
   const status = parseQuantity(client, answer.status, "the receipt's status")
   if (status !== 0n && status !== 1n) throw notAnswer(client, "eth_getTransactionReceipt", "a status of 0 or 1")
@@ -36,6 +30,12 @@ export async function findReceipt(client: JsonRpcClient, hash: string): Promise<
     status: status === 1n ? 1 : 0,
     block: parseQuantity(client, answer.blockNumber, "the receipt's blockNumber"),
   }
+}
+
+/** The receipt of the transaction `hash`; `null` while the node has none. */
+export async function findReceipt(client: JsonRpcClient, hash: string): Promise<MinedReceipt | null> {
+  const answer = await client.call<unknown>("eth_getTransactionReceipt", [hash])
+  return answer === null ? null : minedReceiptOf(client, answer)
 }
 
 /** What a row's transaction landed as, from its receipt on `client`'s node; `null` while the node has none. */
