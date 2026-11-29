@@ -169,13 +169,53 @@ all listed too.
 
 ### EVM (`evm`)
 
-On by default. Lists supported EVM chains and the provider each would use without a request, says where a transaction stands, sends native coins, ERC-20 tokens and NFTs from a labelled wallet, and revokes the approvals it gave.
+On by default. Reads EVM chains (blocks, transactions, addresses, portfolios, activity, tokens, approvals, contracts, calls, storage, logs, gas, prices and token risk), sends native coins, ERC-20 tokens and NFTs from a labelled wallet, and revokes the approvals it gave.
 
 | Tool              | What it does                                                                                                                             | Class          |
 | ----------------- | ---------------------------------------------------------------------------------------------------------------------------------------- | -------------- |
-| `web3_evm_read`   | `chains`: list chains, native coins and fee models; `transaction`: a hash's status, block and confirmations, and its ledger row          | read           |
+| `web3_evm_read`   | Read a chain by `method` (below); never signs or sends                                                                                   | read           |
 | `web3_evm_send`   | Send a native coin, an ERC-20 token or NFTs (ERC-721, ERC-1155) to an address or an ENS name under a `max_fee` ceiling; waits up to 20 s | administrative |
 | `web3_evm_revoke` | Revoke an ERC-20 allowance or an NFT operator (a spender given as an address or an ENS name) under a `max_fee` ceiling; waits up to 20 s | idempotent     |
+
+#### Reading
+
+| Method        | What it answers                                                                                     |
+| ------------- | --------------------------------------------------------------------------------------------------- |
+| `chains`      | The chains, their native coin and fee model, and the provider each would use, without a request     |
+| `transaction` | Where a hash stands and its ledger row; for a landed one its parties, fee, decoded call and logs    |
+| `decode`      | What calldata, a log, revert data or a raw transaction says, through the verified ABI               |
+| `block`       | One block's figures, its transactions by type, and the addresses most are sent to                   |
+| `address`     | What an address is (account, EIP-7702 delegated account, contract), its balance, nonce and ENS name |
+| `gas`         | The fee history and gas price, and what a transfer costs now                                        |
+| `price`       | A coin's or token's CoinGecko price, or the candidates a symbol or name search finds                |
+| `token`       | What a token contract is: standards, name, symbol, decimals, supply, verification and price         |
+| `portfolio`   | The native and ERC-20 balances of an address at one block, priced                                   |
+| `activity`    | A page of an address's transfers, newest first                                                      |
+| `allowances`  | The ERC-20, NFT operator and Permit2 approvals an owner still has                                   |
+| `contract`    | A contract's proxy pattern, verified functions, events and errors, and the powers its names suggest |
+| `call`        | What one function call would return at a block (`eth_call`); never sent                             |
+| `storage`     | One storage slot or variable of the verified layout, or the layout itself                           |
+| `logs`        | A contract's events over at most 50000 blocks, decoded                                              |
+| `risk`        | What a token's code and controllers can do to its holders: findings with evidence, never a score    |
+
+Every state value of a read is taken at one block, which the result names. A
+list is capped and says what it left out, and a lookup that failed is named as
+not read, never reported as an empty answer. `risk` lists findings (severity,
+area, evidence, confidence), who holds each role (a key, a multisig, a timelock,
+a contract or nobody) and what was not read; a function's name is a lead to
+confirm in the source, and an EVM node lists no holders.
+
+Three optional keys change what a read reaches, each named as its provider's own
+tools name it and read from the environment, never from an argument:
+
+| Variable                 | What it changes                                                                                                                                                                                        |
+| ------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `ALCHEMY_API_KEY`        | Selects Alchemy where it serves the chain, with the token and transfer indexes `portfolio` and `activity` list from; without it they scan the Transfer logs of recent blocks and say what they covered |
+| `ETHERSCAN_API_KEY`      | Adds Etherscan to the verified sources, for contracts Sourcify does not have                                                                                                                           |
+| `COINGECKO_DEMO_API_KEY` | Prices up to 100 tokens at once; without it a call prices at most three tokens and the rest are not read                                                                                               |
+
+Prices: Powered by CoinGecko ([https://www.coingecko.com/en/api](https://www.coingecko.com/en/api)).
+A price is an estimate that carries its source and the time CoinGecko gives.
 
 #### Sending
 
