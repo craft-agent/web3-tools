@@ -7,6 +7,8 @@ import {
   EVM_CHAIN_KEYS,
   FEE_ORACLES,
   HYPERLIQUID_BRIDGE_ADDRESSES,
+  MULTICALL3_ADDRESS,
+  MULTICALL3_ZKSYNC_ADDRESS,
   ensChainOf,
   evmChain,
   type EvmChain,
@@ -112,6 +114,17 @@ describe("the system addresses", () => {
       expect(parseEvmAddress(address)).toBe(address)
     }
     expect(FEE_ORACLES.mantle).toBe(FEE_ORACLES.op)
+  })
+
+  test("Multicall3 sits at its usual address, at ZKsync's own, and is absent where it is not deployed", () => {
+    for (const address of [MULTICALL3_ADDRESS, MULTICALL3_ZKSYNC_ADDRESS]) {
+      expect(parseEvmAddress(address)).toBe(address)
+    }
+    const without = ["unichain-sepolia", "celo-sepolia", "sonic-testnet", "world-chain-sepolia"]
+    expect(chains.filter((chain) => chain.multicall === undefined).map((chain) => chain.key)).toEqual(without)
+    for (const key of ["zksync", "zksync-sepolia"]) expect(evmChain(key).multicall).toBe(MULTICALL3_ZKSYNC_ADDRESS)
+    const others = chains.filter((chain) => chain.multicall !== undefined && !chain.key.startsWith("zksync"))
+    expect(others.every((chain) => chain.multicall === MULTICALL3_ADDRESS)).toBe(true)
   })
 
   test("each bridge sits on a chain of the table, one mainnet and one testnet", () => {

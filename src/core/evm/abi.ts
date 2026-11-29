@@ -41,13 +41,22 @@ function padded(bytes: Uint8Array): string {
   return digits.padEnd(Math.ceil(digits.length / WORD_DIGITS) * WORD_DIGITS, "0")
 }
 
+/** The ABI encoding of a `bytes` value without its offset: its length, then its data padded to whole words, as hex digits. */
+export function bytesTail(hex: string): string {
+  const bytes = bytesOfHex(hex)
+  if (!bytes) throw new TypeError("not hex data")
+  return `${word(BigInt(bytes.length))}${padded(bytes)}`
+}
+
+/** The ABI word at byte `offset` of `bytes`; `undefined` when `bytes` does not hold a whole word there. */
+export function wordAt(bytes: Uint8Array, offset: number): bigint | undefined {
+  if (!Number.isSafeInteger(offset) || offset < 0 || offset + WORD_BYTES > bytes.length) return undefined
+  return BigInt(`0x${bytesToHex(bytes.subarray(offset, offset + WORD_BYTES))}`)
+}
+
 /** The arguments of a call whose parameters are all `bytes`: each one's offset, then each one's length and padded data, as hex digits. */
 export function bytesArguments(values: readonly string[]): string {
-  const tails = values.map((hex) => {
-    const bytes = bytesOfHex(hex)
-    if (!bytes) throw new TypeError("not hex data")
-    return `${word(BigInt(bytes.length))}${padded(bytes)}`
-  })
+  const tails = values.map(bytesTail)
   let offset = values.length * WORD_BYTES
   const heads = tails.map((tail) => {
     const head = word(BigInt(offset))

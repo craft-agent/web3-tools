@@ -29,9 +29,17 @@ export type EvmChain = {
   readonly fee: FeeModel
   /** Where the native coin also answers as an ERC-20, so a balance is never counted twice. */
   readonly nativeToken?: string
+  /** Multicall3's address where it is deployed, which batches the reads of one block; absent where it is not. */
+  readonly multicall?: string
 }
 
 const ETH: NativeCoin = { symbol: "ETH", decimals: 18 }
+
+/** Multicall3, at the same address on nearly every chain. */
+export const MULTICALL3_ADDRESS = "0xcA11bde05977b3631167028862bE2a173976CA11"
+
+/** Multicall3 on ZKsync Era and its testnet, where the usual address cannot be deployed to. */
+export const MULTICALL3_ZKSYNC_ADDRESS = "0xF9cda624FBC7e059355ce98a31693d299FACd963"
 
 /** Celo's native coin as an ERC-20 (`GoldToken`), at the same address on mainnet and Celo Sepolia. */
 const CELO_AS_ERC20 = "0x471EcE3750Da237f93B8E339c536989b8978a438"
@@ -47,6 +55,7 @@ export const EVM_CHAINS = [
     explorer: "https://etherscan.io",
     rpc: "https://ethereum-rpc.publicnode.com",
     alchemy: "eth-mainnet",
+    multicall: MULTICALL3_ADDRESS,
     fee: "gas",
   },
   {
@@ -58,6 +67,7 @@ export const EVM_CHAINS = [
     explorer: "https://basescan.org",
     rpc: "https://mainnet.base.org",
     alchemy: "base-mainnet",
+    multicall: MULTICALL3_ADDRESS,
     fee: "op",
   },
   {
@@ -69,6 +79,7 @@ export const EVM_CHAINS = [
     explorer: "https://arbiscan.io",
     rpc: "https://arb1.arbitrum.io/rpc",
     alchemy: "arb-mainnet",
+    multicall: MULTICALL3_ADDRESS,
     fee: "gas",
   },
   {
@@ -80,6 +91,7 @@ export const EVM_CHAINS = [
     explorer: "https://optimistic.etherscan.io",
     rpc: "https://mainnet.optimism.io",
     alchemy: "opt-mainnet",
+    multicall: MULTICALL3_ADDRESS,
     fee: "op",
   },
   {
@@ -91,6 +103,7 @@ export const EVM_CHAINS = [
     explorer: "https://polygonscan.com",
     rpc: "https://polygon.drpc.org",
     alchemy: "polygon-mainnet",
+    multicall: MULTICALL3_ADDRESS,
     fee: "gas",
   },
   {
@@ -102,6 +115,7 @@ export const EVM_CHAINS = [
     explorer: "https://bscscan.com",
     rpc: "https://bsc-dataseed.bnbchain.org",
     alchemy: "bnb-mainnet",
+    multicall: MULTICALL3_ADDRESS,
     fee: "gas",
   },
   {
@@ -113,6 +127,7 @@ export const EVM_CHAINS = [
     explorer: "https://snowtrace.io",
     rpc: "https://api.avax.network/ext/bc/C/rpc",
     alchemy: "avax-mainnet",
+    multicall: MULTICALL3_ADDRESS,
     fee: "gas",
   },
   {
@@ -124,6 +139,7 @@ export const EVM_CHAINS = [
     explorer: "https://lineascan.build",
     rpc: "https://rpc.linea.build",
     alchemy: "linea-mainnet",
+    multicall: MULTICALL3_ADDRESS,
     fee: "linea",
   },
   {
@@ -135,6 +151,7 @@ export const EVM_CHAINS = [
     explorer: "https://scrollscan.com",
     rpc: "https://rpc.scroll.io",
     alchemy: "scroll-mainnet",
+    multicall: MULTICALL3_ADDRESS,
     fee: "scroll",
   },
   {
@@ -146,6 +163,7 @@ export const EVM_CHAINS = [
     explorer: "https://explorer.zksync.io",
     rpc: "https://mainnet.era.zksync.io",
     alchemy: "zksync-mainnet",
+    multicall: MULTICALL3_ZKSYNC_ADDRESS,
     fee: "gas",
   },
   {
@@ -157,6 +175,7 @@ export const EVM_CHAINS = [
     explorer: "https://uniscan.xyz",
     rpc: "https://mainnet.unichain.org",
     alchemy: "unichain-mainnet",
+    multicall: MULTICALL3_ADDRESS,
     fee: "op",
   },
   {
@@ -168,6 +187,7 @@ export const EVM_CHAINS = [
     explorer: "https://gnosisscan.io",
     rpc: "https://rpc.gnosischain.com",
     alchemy: "gnosis-mainnet",
+    multicall: MULTICALL3_ADDRESS,
     fee: "gas",
   },
   {
@@ -179,6 +199,7 @@ export const EVM_CHAINS = [
     explorer: "https://celoscan.io",
     rpc: "https://forno.celo.org",
     alchemy: "celo-mainnet",
+    multicall: MULTICALL3_ADDRESS,
     fee: "op",
     nativeToken: CELO_AS_ERC20,
   },
@@ -191,6 +212,7 @@ export const EVM_CHAINS = [
     explorer: "https://mantlescan.xyz",
     rpc: "https://rpc.mantle.xyz",
     alchemy: "mantle-mainnet",
+    multicall: MULTICALL3_ADDRESS,
     fee: "mantle",
   },
   {
@@ -202,6 +224,7 @@ export const EVM_CHAINS = [
     explorer: "https://sonicscan.org",
     rpc: "https://rpc.soniclabs.com",
     alchemy: "sonic-mainnet",
+    multicall: MULTICALL3_ADDRESS,
     fee: "gas",
   },
   {
@@ -213,6 +236,7 @@ export const EVM_CHAINS = [
     explorer: "https://worldscan.org",
     rpc: "https://worldchain-mainnet.g.alchemy.com/public",
     alchemy: "worldchain-mainnet",
+    multicall: MULTICALL3_ADDRESS,
     fee: "op",
   },
   {
@@ -224,6 +248,7 @@ export const EVM_CHAINS = [
     explorer: "https://explorer.inkonchain.com",
     rpc: "https://rpc-gel.inkonchain.com",
     alchemy: "ink-mainnet",
+    multicall: MULTICALL3_ADDRESS,
     fee: "op",
   },
   {
@@ -235,6 +260,7 @@ export const EVM_CHAINS = [
     explorer: "https://explorer.zora.energy",
     rpc: "https://rpc.zora.energy",
     alchemy: "zora-mainnet",
+    multicall: MULTICALL3_ADDRESS,
     fee: "op",
   },
   {
@@ -247,6 +273,7 @@ export const EVM_CHAINS = [
     explorer: "https://sepolia.etherscan.io",
     rpc: "https://ethereum-sepolia-rpc.publicnode.com",
     alchemy: "eth-sepolia",
+    multicall: MULTICALL3_ADDRESS,
     fee: "gas",
   },
   {
@@ -259,6 +286,7 @@ export const EVM_CHAINS = [
     explorer: "https://sepolia.basescan.org",
     rpc: "https://sepolia.base.org",
     alchemy: "base-sepolia",
+    multicall: MULTICALL3_ADDRESS,
     fee: "op",
   },
   {
@@ -271,6 +299,7 @@ export const EVM_CHAINS = [
     explorer: "https://sepolia.arbiscan.io",
     rpc: "https://sepolia-rollup.arbitrum.io/rpc",
     alchemy: "arb-sepolia",
+    multicall: MULTICALL3_ADDRESS,
     fee: "gas",
   },
   {
@@ -283,6 +312,7 @@ export const EVM_CHAINS = [
     explorer: "https://sepolia-optimism.etherscan.io",
     rpc: "https://sepolia.optimism.io",
     alchemy: "opt-sepolia",
+    multicall: MULTICALL3_ADDRESS,
     fee: "op",
   },
   {
@@ -295,6 +325,7 @@ export const EVM_CHAINS = [
     explorer: "https://amoy.polygonscan.com",
     rpc: "https://polygon-amoy.drpc.org",
     alchemy: "polygon-amoy",
+    multicall: MULTICALL3_ADDRESS,
     fee: "gas",
   },
   {
@@ -307,6 +338,7 @@ export const EVM_CHAINS = [
     explorer: "https://testnet.bscscan.com",
     rpc: "https://bsc-testnet-dataseed.bnbchain.org",
     alchemy: "bnb-testnet",
+    multicall: MULTICALL3_ADDRESS,
     fee: "gas",
   },
   {
@@ -319,6 +351,7 @@ export const EVM_CHAINS = [
     explorer: "https://testnet.snowtrace.io",
     rpc: "https://api.avax-test.network/ext/bc/C/rpc",
     alchemy: "avax-fuji",
+    multicall: MULTICALL3_ADDRESS,
     fee: "gas",
   },
   {
@@ -331,6 +364,7 @@ export const EVM_CHAINS = [
     explorer: "https://sepolia.lineascan.build",
     rpc: "https://rpc.sepolia.linea.build",
     alchemy: "linea-sepolia",
+    multicall: MULTICALL3_ADDRESS,
     fee: "linea",
   },
   {
@@ -342,6 +376,7 @@ export const EVM_CHAINS = [
     mainnet: "scroll",
     explorer: "https://sepolia.scrollscan.com",
     rpc: "https://sepolia-rpc.scroll.io",
+    multicall: MULTICALL3_ADDRESS,
     fee: "scroll",
   },
   {
@@ -354,6 +389,7 @@ export const EVM_CHAINS = [
     explorer: "https://sepolia.explorer.zksync.io",
     rpc: "https://sepolia.era.zksync.dev",
     alchemy: "zksync-sepolia",
+    multicall: MULTICALL3_ZKSYNC_ADDRESS,
     fee: "gas",
   },
   {
@@ -378,6 +414,7 @@ export const EVM_CHAINS = [
     explorer: "https://gnosis-chiado.blockscout.com",
     rpc: "https://rpc.chiadochain.net",
     alchemy: "gnosis-chiado",
+    multicall: MULTICALL3_ADDRESS,
     fee: "gas",
   },
   {
@@ -403,6 +440,7 @@ export const EVM_CHAINS = [
     explorer: "https://sepolia.mantlescan.xyz",
     rpc: "https://rpc.sepolia.mantle.xyz",
     alchemy: "mantle-sepolia",
+    multicall: MULTICALL3_ADDRESS,
     fee: "mantle",
   },
   {
@@ -439,6 +477,7 @@ export const EVM_CHAINS = [
     explorer: "https://explorer-sepolia.inkonchain.com",
     rpc: "https://rpc-gel-sepolia.inkonchain.com",
     alchemy: "ink-sepolia",
+    multicall: MULTICALL3_ADDRESS,
     fee: "op",
   },
   {
@@ -451,6 +490,7 @@ export const EVM_CHAINS = [
     explorer: "https://sepolia.explorer.zora.energy",
     rpc: "https://sepolia.rpc.zora.energy",
     alchemy: "zora-sepolia",
+    multicall: MULTICALL3_ADDRESS,
     fee: "op",
   },
 ] as const satisfies readonly EvmChain[]
