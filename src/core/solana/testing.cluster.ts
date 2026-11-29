@@ -12,12 +12,17 @@ import {
   NODE_ERROR_CODES,
   never,
   preflightError,
+  signatureStatuses,
   transportAnswer,
   type SendFailure,
 } from "./testing.cluster.answers"
 import { runTransaction } from "./testing.cluster.exec"
+import { feeForMessage, prioritizationFees, type FeeClock } from "./testing.cluster.fees"
+import { FakeHistory, type FakeReward, type FakeTransactionInit } from "./testing.cluster.history"
+import { landedFrom } from "./testing.cluster.landed"
 import { encodeMetadata, type MetadataInit } from "./testing.cluster.metadata"
 import { ENCODINGS, minContextRefusal, multipleAccounts, tokenAccountsByOwner } from "./testing.cluster.reads"
+import { simulationAnswer } from "./testing.cluster.simulate"
 import {
   accountValue,
   DEFAULT_LAMPORTS_PER_BYTE,
@@ -28,13 +33,21 @@ import {
   type FakeAccounts,
   type FakeEntry,
   type FakeExtension,
+  type FakeParsed,
   type MintEntry,
   type TokenEntry,
 } from "./testing.cluster.state"
 import { decodeTransaction, signaturesVerify, type FakeSolanaTx } from "./testing.cluster.tx"
 
 export type { SendFailure } from "./testing.cluster.answers"
-export type { FakeExtension, FakeEntry } from "./testing.cluster.state"
+export type {
+  FakeLandedMessage,
+  FakeReward,
+  FakeTokenBalance,
+  FakeTransactionInit,
+  FakeTransactionMeta,
+} from "./testing.cluster.history"
+export type { FakeExtension, FakeEntry, FakeParsed } from "./testing.cluster.state"
 export type { FakeSolanaTx } from "./testing.cluster.tx"
 
 /** The settings of a fake cluster; each is also a field a test may change later. */
@@ -73,6 +86,8 @@ export type AccountInit = {
   /** Defaults to the length of `data`, or 0. */
   space?: number
   data?: Uint8Array
+  /** What `jsonParsed` shows of the account, as a node does for a nonce, a stake or a lookup table; else it shows the bytes. */
+  parsed?: FakeParsed
 }
 
 /** A transaction a `land` put in a block. */
@@ -81,12 +96,6 @@ export type LandedTransaction = { signature: string; err: unknown; fee: bigint; 
 type Handler = (params: unknown[]) => FakeRpcAnswer | Promise<FakeRpcAnswer>
 
 type Status = { slot: bigint; err: unknown }
-
-type SimulateConfig = {
-  sigVerify?: boolean
-  replaceRecentBlockhash?: boolean
-  accounts?: { addresses?: unknown[]; encoding?: string }
-}
 
 /** How many blocks a blockhash stays valid for. */
 const MAX_BLOCKHASH_AGE = 150n
@@ -117,9 +126,11 @@ function blockhashAt(height: bigint): string {
  * payer only, so one whose instructions would fail is accepted and lands with its error, as with `skipPreflight`.
  *
  * Setup: `setBalance`, `setAccount`, `addMint`, `addTokenAccount`, `addAssociatedTokenAccount`, `addMetadata`. Control:
- * `land`, `advance`, `failSend`, `inject`, `revertWhen`, `onRequest`, and the fields `blockHeight`, `lamportsPerByte`
- * and `priorityFees`. A request that names a `minContextSlot` above the cluster's slot is refused with -32016, as by a
- * node that is behind. Assertions: `requests`, `requestsOf`, `pending`, `statusOf`, `balanceOf`, `tokenBalanceOf`, `entryAt`.
+ * `land`, `advance`, `failSend`, `inject`, `revertWhen`, `onRequest`, and the fields `blockHeight`, `lamportsPerByte`,
+ * `priorityFees` and `accountPriorityFees`. History: every transaction that lands is kept, and `addTransaction`,
+ * `skipSlot`, `pruneBefore` and `setRewards` add to it, so that `getTransaction` and `getBlock` answer. A request that
+ * names a `minContextSlot` above the cluster's slot is refused with -32016, as by a node that is behind. Assertions:
+ * `requests`, `requestsOf`, `pending`, `statusOf`, `balanceOf`, `tokenBalanceOf`, `entryAt`.
  */
 export class FakeSolanaCluster {
   readonly chain: SolanaChain
@@ -128,6 +139,8 @@ export class FakeSolanaCluster {
   lamportsPerByte = DEFAULT_LAMPORTS_PER_BYTE
   /** The prices, in micro-lamports per compute unit, that `getRecentPrioritizationFees` answers, newest first. */
   priorityFees: bigint[] = []
+  /** The prices paid on one account, newest first, which `getRecentPrioritizationFees` answers for a request naming it. */
+  readonly accountPriorityFees = new Map<string, bigint[]>()
   /** A landed transaction for which this says true fails: the fee is charged and nothing else happens. */
   revertWhen: (tx: FakeSolanaTx) => boolean = () => false
   /** Called with every request before the cluster answers it, so a test can `advance` the slot between two reads. */
@@ -138,6 +151,7 @@ export class FakeSolanaCluster {
   #accounts: FakeAccounts = new Map()
   #pool: FakeSolanaTx[] = []
   readonly #statuses = new Map<string, Status>()
+  readonly #history = new FakeHistory()
   readonly #sendFailures: SendFailure[] = []
   readonly #injected = new Map<string, (FakeRpcAnswer | "timeout")[]>()
 
@@ -193,6 +207,7 @@ export class FakeSolanaCluster {
       executable: init.executable ?? false,
       space,
       data: init.data ?? new Uint8Array(space),
+      ...(init.parsed === undefined ? {} : { parsed: init.parsed }),
     })
     return this
   }
@@ -274,6 +289,31 @@ export class FakeSolanaCluster {
     return entry === undefined ? undefined : structuredClone(entry)
   }
 
+  /** Puts a transaction that has landed in its slot's block, so that `getTransaction` and `getBlock` answer it and its signature has a status. */
+  addTransaction(init: FakeTransactionInit): this {
+    this.#history.add(init)
+    this.#statuses.set(init.signature, { slot: init.slot, err: init.meta.err ?? null })
+    return this
+  }
+
+  /** Makes `slot` a slot that was skipped, with no block. */
+  skipSlot(slot: bigint): this {
+    this.#history.skip(slot)
+    return this
+  }
+
+  /** Cleans up the ledger before `slot`: `getBlock` of an earlier slot is refused as a node that no longer holds it does. */
+  pruneBefore(slot: bigint): this {
+    this.#history.pruneBefore(slot)
+    return this
+  }
+
+  /** Sets the rewards the block of `slot` lists. */
+  setRewards(slot: bigint, rewards: readonly FakeReward[]): this {
+    this.#history.setRewards(slot, rewards)
+    return this
+  }
+
   /** The transactions accepted and not yet landed, in arrival order. */
   get pending(): readonly FakeSolanaTx[] {
     return this.#pool
@@ -311,13 +351,14 @@ export class FakeSolanaCluster {
     const landed: LandedTransaction[] = []
     for (const tx of this.#pool.splice(0)) {
       if (this.#heightOfBlockhash(tx.message.recentBlockhash) === undefined) continue
-      const result = runTransaction(this.#accounts, tx, {
+      const before = this.#accounts
+      const result = runTransaction(before, tx, {
         lamportsPerByte: this.lamportsPerByte,
         forceFail: this.revertWhen(tx),
       })
       if (!result.landed) continue
       this.#accounts = result.accounts
-      this.#statuses.set(tx.signature, { slot: this.slot, err: result.err })
+      this.addTransaction(landedFrom(tx, result, before, this.slot))
       landed.push({ signature: tx.signature, err: result.err, fee: result.fee, unitsConsumed: result.unitsConsumed })
     }
     return landed
@@ -389,49 +430,12 @@ export class FakeSolanaCluster {
   #simulate([text, config]: unknown[]): FakeRpcAnswer {
     const tx = this.#decode(text)
     if (!("signature" in tx)) return tx
-    const { sigVerify, replaceRecentBlockhash, accounts: watched } = (config ?? {}) as SimulateConfig
-    if (watched !== undefined && watched.encoding !== "base64") {
-      return invalidParams("The fake returns the accounts of a simulation as base64 only.")
-    }
-    const refusal =
-      sigVerify === true && !signaturesVerify(tx)
-        ? "SignatureFailure"
-        : replaceRecentBlockhash !== true && this.#heightOfBlockhash(tx.message.recentBlockhash) === undefined
-          ? "BlockhashNotFound"
-          : undefined
-    const result = refusal
-      ? undefined
-      : runTransaction(this.#accounts, tx, { lamportsPerByte: this.lamportsPerByte, forceFail: false })
-    const err = refusal ?? result?.err ?? null
-    const left =
-      watched === undefined || err !== null || result === undefined
-        ? null
-        : (watched.addresses ?? []).map((address) => accountValue(result.accounts, String(address), "base64"))
-    return inContext(this.slot, {
-      err,
-      logs: result?.logs ?? [],
-      accounts: left,
-      unitsConsumed: result?.unitsConsumed ?? 0,
-      returnData: null,
+    return simulationAnswer(tx, config, {
+      slot: this.slot,
+      accounts: this.#accounts,
+      lamportsPerByte: this.lamportsPerByte,
+      takesBlockhash: (blockhash) => this.#heightOfBlockhash(blockhash) !== undefined,
     })
-  }
-
-  #statusOfEach(signatures: unknown): FakeRpcAnswer {
-    const list = Array.isArray(signatures) ? signatures : []
-    return inContext(
-      this.slot,
-      list.map((signature) => {
-        const status = this.#statuses.get(String(signature))
-        if (status === undefined) return null
-        return {
-          slot: Number(status.slot),
-          confirmations: null,
-          err: status.err,
-          status: status.err === null ? { Ok: null } : { Err: status.err },
-          confirmationStatus: "confirmed",
-        }
-      }),
-    )
   }
 
   #accountInfo([address, config]: unknown[]): FakeRpcAnswer {
@@ -439,6 +443,15 @@ export class FakeSolanaCluster {
     if (!ENCODINGS.some((known) => known === encoding))
       return invalidParams("The fake serves jsonParsed and base64 only.")
     return inContext(this.slot, accountValue(this.#accounts, String(address), encoding as (typeof ENCODINGS)[number]))
+  }
+
+  #feeClock(): FeeClock {
+    return {
+      slot: this.slot,
+      priorityFees: this.priorityFees,
+      accountPriorityFees: this.accountPriorityFees,
+      takesBlockhash: (blockhash) => this.#heightOfBlockhash(blockhash) !== undefined,
+    }
   }
 
   #serve(method: string, request: FakeRpcRequest, run: Handler): FakeRpcAnswer | Promise<FakeRpcAnswer> {
@@ -463,13 +476,16 @@ export class FakeSolanaCluster {
           lastValidBlockHeight: Number(this.blockHeight + MAX_BLOCKHASH_AGE),
         }),
       getBlockHeight: () => ({ result: Number(this.blockHeight) }),
-      getSignatureStatuses: ([signatures]) => this.#statusOfEach(signatures),
-      getRecentPrioritizationFees: () => ({
-        result: this.priorityFees.map((fee, index) => ({
-          slot: Number(this.slot) - index,
-          prioritizationFee: Number(fee),
-        })),
-      }),
+      getSignatureStatuses: ([signatures]) => signatureStatuses(this.#statuses, this.slot, signatures),
+      getRecentPrioritizationFees: (params) => prioritizationFees(params, this.#feeClock()),
+      getFeeForMessage: (params) => feeForMessage(params, this.#feeClock()),
+      getTransaction: (params) => this.#history.transaction(params),
+      getBlock: (params) =>
+        this.#history.block(params, {
+          slot: this.slot,
+          slotOffset: SLOT_OFFSET,
+          blockhashAt,
+        }),
       simulateTransaction: (params) => this.#simulate(params),
       sendTransaction: (params) => this.#send(params),
     }
