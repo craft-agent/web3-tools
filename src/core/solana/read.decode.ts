@@ -15,11 +15,12 @@ import { SlotRead, slotSummary } from "./slot"
 export { decodeInput, type DecodeArgs } from "./read.decode.input"
 
 /** An instruction before its accounts are resolved: the program's address, always one of the message's own, and the data. */
-type RawInstruction = { program: string; data: Uint8Array }
+export type RawInstruction = { program: string; data: Uint8Array }
 
 type Memo = DecodeResult["memos"][number]
 
-function unique<T>(items: readonly T[]): T[] {
+/** `items` without repeats, in order of first appearance. */
+export function unique<T>(items: readonly T[]): T[] {
   return [...new Set(items)]
 }
 
@@ -58,7 +59,8 @@ function resolvedInstructions(
   return { instructions, resolved, unresolved, notRead }
 }
 
-function memoOf(known: KnownDecoding | undefined): Memo | undefined {
+/** The memo a decoded Memo instruction holds; `undefined` for any other instruction or a memo that did not decode. */
+export function memoOf(known: KnownDecoding | undefined): Memo | undefined {
   if (known?.name !== "Memo" || known.args === null) return undefined
   const cut = known.truncated.find(({ path }) => path === "text")
   return {
@@ -72,7 +74,7 @@ function memoOf(known: KnownDecoding | undefined): Memo | undefined {
  * What the Compute Budget instructions set, from all the instructions: the first of each kind, and a note for each
  * kind set twice (the cluster rejects that). `null` when there are none.
  */
-function budgetOf(
+export function budgetOf(
   raw: readonly RawInstruction[],
   knowns: readonly (KnownDecoding | undefined)[],
 ): { budget: DecodeResult["compute_budget"]; notes: string[] } {
@@ -108,7 +110,7 @@ function budgetOf(
 }
 
 /** Why instructions of `program` that nothing decoded are not decoded: no IDL, one that was not read, or one that does not fit. */
-function undecoded(program: string, chain: SolanaChain, lookup: IdlLookup | undefined): string {
+export function undecoded(program: string, chain: SolanaChain, lookup: IdlLookup | undefined): string {
   const name = PROGRAM_NAMES[program]
   const subject = `Program ${program}${name === undefined ? "" : ` (${name})`}`
   if (lookup?.status === "not_read") return `${subject}: its IDL was not read: ${lookup.reason}`

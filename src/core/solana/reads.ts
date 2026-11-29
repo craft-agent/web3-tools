@@ -253,14 +253,17 @@ export async function signatureStatus(client: JsonRpcClient, signature: string):
   return { slot: BigInt(status.slot), confirmationStatus: status.confirmationStatus ?? null, err: status.err ?? null }
 }
 
+/** The price, in micro-lamports per compute unit, that transactions paid in the block of `slot`. */
+export type PrioritizationFee = { slot: bigint; fee: bigint }
+
 /**
- * The prices, in micro-lamports per compute unit, that recent blocks' transactions paid on the `writableAccounts`,
- * one for each block in the order the node answers; a block that took no priority fee is 0.
+ * The prices that recent blocks' transactions paid on the `writableAccounts` (all of them, when none are given), one
+ * for each block in the order the node answers, with the block's slot; a block that took no priority fee is 0.
  */
-export async function recentPriorityFees(
+export async function recentPrioritizationFees(
   client: JsonRpcClient,
   writableAccounts: readonly string[],
-): Promise<bigint[]> {
+): Promise<PrioritizationFee[]> {
   const schema = z.array(z.object({ slot: wholeNumber, prioritizationFee: wholeNumber }))
   const fees = await readAnswer(
     client,
@@ -269,7 +272,18 @@ export async function recentPriorityFees(
     schema,
     "a list of prioritization fees",
   )
-  return fees.map((fee) => BigInt(fee.prioritizationFee))
+  return fees.map((entry) => ({ slot: BigInt(entry.slot), fee: BigInt(entry.prioritizationFee) }))
+}
+
+/**
+ * The prices, in micro-lamports per compute unit, that recent blocks' transactions paid on the `writableAccounts`,
+ * one for each block in the order the node answers; a block that took no priority fee is 0.
+ */
+export async function recentPriorityFees(
+  client: JsonRpcClient,
+  writableAccounts: readonly string[],
+): Promise<bigint[]> {
+  return (await recentPrioritizationFees(client, writableAccounts)).map(({ fee }) => fee)
 }
 
 function refusalOf(err: unknown, logs: readonly string[]): ToolError {

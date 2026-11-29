@@ -37,7 +37,9 @@ export const decodeInput = {
     .array(z.string())
     .max(MAX_INSTRUCTION_ACCOUNTS)
     .optional()
-    .describe("decode only, with `data`: the instruction's accounts in order, as addresses; their roles are named."),
+    .describe(
+      "decode, with `data`: the instruction's accounts in order, as addresses; their roles are named. fees: up to 128 addresses a transaction would write, to scope the priority fees to.",
+    ),
 }
 
 /** What `decode` was asked to decode. */

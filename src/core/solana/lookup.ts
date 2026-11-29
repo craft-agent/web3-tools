@@ -14,7 +14,7 @@ import type { SolanaAccount } from "./reads"
 const TABLE_META_BYTES = 56
 const TABLE_TYPE = 1
 const DEACTIVATION_SLOT_OFFSET = 4
-const NOT_DEACTIVATED = 2n ** 64n - 1n
+export const NOT_DEACTIVATED = 2n ** 64n - 1n
 
 /** What the read of one lookup table said. */
 export type TableOutcome =
@@ -73,7 +73,8 @@ function whyNot(table: string, outcome: TableOutcome | undefined): string | unde
   return undefined
 }
 
-function staticKey(message: DecodedMessage, index: number): ResolvedKey {
+/** The static account `index` of a message: its address and, from the header, whether it signs and is writable. */
+export function staticKey(message: Pick<DecodedMessage, "header" | "staticKeys">, index: number): ResolvedKey {
   const { requiredSignatures, readonlySigned, readonlyUnsigned } = message.header
   const signer = index < requiredSignatures
   const writable = signer
