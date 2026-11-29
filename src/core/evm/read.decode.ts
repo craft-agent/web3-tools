@@ -7,7 +7,7 @@ import { bytesOfHex } from "./abi"
 import { decodeRawTransaction, MAX_DECODE_BYTES, type RawTransactionInfo } from "./abi.codec"
 import { decodeCalldata, decodeEventLog, decodeRevertData, type DecodeContext } from "./abi.decode"
 import type { SourceDeps, VerifiedLookup } from "./abi.sources.types"
-import { blockArgSchema, HASH_PATTERN, resolveBlock, type BlockArg, type PinnedBlock } from "./block"
+import { HASH_PATTERN, resolveBlock, type BlockArg, type PinnedBlock } from "./block"
 import { parseEvmAddress } from "./address"
 import { isEnsName, resolveEnsName } from "./ens"
 import { resolveContractAbi, type ResolvedAbi } from "./proxy"
@@ -27,7 +27,7 @@ export type DecodeArgs = {
   as?: (typeof DECODE_KINDS)[number]
 }
 
-/** The fields of `decode`'s input, which `web3_evm_read` adds to its own. */
+/** The fields of `decode`'s input, which `web3_evm_read` adds to its own (`block` is shared, and is one of its own). */
 export const decodeInput = {
   data: z
     .string()
@@ -43,9 +43,6 @@ export const decodeInput = {
     .string()
     .optional()
     .describe("decode only: the contract whose ABI decodes the data, as an address or an ENS name; needs `chain`."),
-  block: blockArgSchema
-    .optional()
-    .describe("decode only: the block the contract's proxy slots are read at; default latest."),
   as: z
     .enum(DECODE_KINDS)
     .optional()
