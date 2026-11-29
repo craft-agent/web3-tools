@@ -1,6 +1,6 @@
 import { solanaChain } from "../chains/solana"
 import { ToolError } from "../errors"
-import { isoTime } from "../evm/read.format"
+import { isoTime } from "../time"
 import { solanaClient, type RpcDeps } from "../rpc/client"
 import type { ToolContext } from "../tool"
 import { PROGRAM_NAMES } from "./decode.known"

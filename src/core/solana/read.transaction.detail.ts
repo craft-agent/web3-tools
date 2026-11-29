@@ -1,5 +1,5 @@
 import type { SolanaChain } from "../chains/solana"
-import { isoTime } from "../evm/read.format"
+import { isoTime } from "../time"
 import type { JsonRpcClient } from "../rpc/client"
 import { MEMO_PROGRAMS, PROGRAM_NAMES } from "./decode.known"
 import { staticKey } from "./lookup"

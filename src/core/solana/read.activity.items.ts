@@ -1,6 +1,6 @@
 import { base58 } from "@scure/base"
 import type { SolanaChain } from "../chains/solana"
-import { isoTime } from "../evm/read.format"
+import { isoTime } from "../time"
 import { decodeKnown, MEMO_PROGRAMS, PROGRAM_NAMES } from "./decode.known"
 import { memoOf } from "./read.decode"
 import { MAX_PROGRAMS, MAX_TOKEN_CHANGES, type ActivityItem } from "./read.activity.schema"
