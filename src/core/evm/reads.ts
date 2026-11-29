@@ -1,7 +1,7 @@
 import { ToolError } from "../errors"
 import { RpcRefusal, type JsonRpcClient } from "../rpc/client"
 import { isPlainObject } from "../rpc/mask"
-import { bytesOfHex, decodeAbiString, decodeUtf8, quantityHex, readWord, WORD_BYTES } from "./abi"
+import { bytesOfHex, decodeAbiString, decodeUtf8, quantityHex, readWord, word, WORD_BYTES } from "./abi"
 import { balanceOfCall, DECIMALS_CALL, SYMBOL_CALL } from "./views"
 
 export { promptSymbol } from "../symbol"
@@ -17,6 +17,12 @@ export type TokenFacts = { decimals: number; symbol: string | null }
 
 /** A token has at most this many decimals; one that claims more is not taken for a token. */
 export const MAX_TOKEN_DECIMALS = 36n
+
+/** The block argument that means the chain's head, which every state read takes by default. */
+export const LATEST_BLOCK = "latest"
+
+/** What a node answers for no data. */
+const EMPTY_DATA = "0x"
 
 /** A symbol longer than this many bytes is not read. */
 const MAX_SYMBOL_BYTES = 256
@@ -76,17 +82,16 @@ export function revertRefusalOf(error: unknown): ToolError | undefined {
   return isRevert(error) ? refusalOfReason(error.rpc.message) : undefined
 }
 
-/** The balance of `address`, in the chain's smallest unit. */
-export async function nativeBalance(client: JsonRpcClient, address: string): Promise<bigint> {
-  return parseQuantity(client, await client.call("eth_getBalance", [address, "latest"]), "eth_getBalance")
+/**
+ * The balance of `address`, in the chain's smallest unit, as of `block`: a block tag (`latest`) or the hex
+ * quantity of a number, which `resolveBlock` gives.
+ */
+export async function nativeBalance(client: JsonRpcClient, address: string, block = LATEST_BLOCK): Promise<bigint> {
+  return parseQuantity(client, await client.call("eth_getBalance", [address, block]), "eth_getBalance")
 }
 
-/** The number of transactions `address` has sent, as of the latest block or counting those still pending. */
-export async function transactionCount(
-  client: JsonRpcClient,
-  address: string,
-  block: "latest" | "pending",
-): Promise<bigint> {
+/** The number of transactions `address` has sent, as of `block` (`latest` by default) or counting those still pending (`pending`). */
+export async function transactionCount(client: JsonRpcClient, address: string, block = LATEST_BLOCK): Promise<bigint> {
   return parseQuantity(
     client,
     await client.call("eth_getTransactionCount", [address, block]),
@@ -94,17 +99,45 @@ export async function transactionCount(
   )
 }
 
-/** Whether `address` holds code. */
-export async function hasCode(client: JsonRpcClient, address: string): Promise<boolean> {
-  const code = bytesOfHex(await client.call("eth_getCode", [address, "latest"]))
-  if (!code)
+/** The code at `address` as of `block`, as lower case `0x` hex; `0x` for an address without code. */
+export async function codeAt(client: JsonRpcClient, address: string, block = LATEST_BLOCK): Promise<string> {
+  const code = await client.call<unknown>("eth_getCode", [address, block])
+  if (bytesOfHex(code) === undefined) {
     throw new ToolError("upstream_error", `${client.name} answered eth_getCode with something that is not code.`)
-  return code.length > 0
+  }
+  return (code as string).toLowerCase()
+}
+
+/** Whether `address` holds code as of `block`. */
+export async function hasCode(client: JsonRpcClient, address: string, block = LATEST_BLOCK): Promise<boolean> {
+  return (await codeAt(client, address, block)) !== EMPTY_DATA
+}
+
+/**
+ * The 32-byte word at storage `slot` of `address` as of `block`, as lower case `0x` and 64 hex digits; a slot is
+ * a number or `0x` hex. A node that answers fewer bytes is read as a word with leading zeros.
+ */
+export async function storageAt(
+  client: JsonRpcClient,
+  address: string,
+  slot: bigint | string,
+  block = LATEST_BLOCK,
+): Promise<string> {
+  const position = typeof slot === "bigint" ? `0x${word(slot)}` : slot
+  const value = await client.call<unknown>("eth_getStorageAt", [address, position, block])
+  const bytes = bytesOfHex(value)
+  if (!bytes || bytes.length > WORD_BYTES) {
+    throw new ToolError("upstream_error", `${client.name} answered eth_getStorageAt with something that is not a word.`)
+  }
+  return `0x${(value as string)
+    .slice(2)
+    .toLowerCase()
+    .padStart(WORD_BYTES * 2, "0")}`
 }
 
 /** The base fee per gas of the latest block; 0 for a block without one. */
 export async function latestBaseFee(client: JsonRpcClient): Promise<bigint> {
-  const block = await client.call<unknown>("eth_getBlockByNumber", ["latest", false])
+  const block = await client.call<unknown>("eth_getBlockByNumber", [LATEST_BLOCK, false])
   if (!isPlainObject(block)) {
     throw new ToolError(
       "upstream_error",
@@ -140,9 +173,9 @@ export async function priorityFee(client: JsonRpcClient): Promise<bigint> {
 
 type CallOutcome = { reverted: false; data: string } | { reverted: true; reason: string }
 
-async function ethCall(client: JsonRpcClient, call: CallInput): Promise<CallOutcome> {
+async function ethCall(client: JsonRpcClient, call: CallInput, block = LATEST_BLOCK): Promise<CallOutcome> {
   try {
-    const data = await client.call<unknown>("eth_call", [callParams(call), "latest"])
+    const data = await client.call<unknown>("eth_call", [callParams(call), block])
     if (bytesOfHex(data) === undefined) {
       throw new ToolError("upstream_error", `${client.name} answered eth_call with something that is not data.`)
     }
@@ -154,21 +187,32 @@ async function ethCall(client: JsonRpcClient, call: CallInput): Promise<CallOutc
 }
 
 /**
- * `eth_call` of `data` on `to` at the latest block. A revert (code 3, or a message that says so) is
- * `{ reverted: true }`; any other failure propagates.
+ * `eth_call` of `data` on `to` at `block` (the latest by default). A revert (code 3, or a message that says so)
+ * is `{ reverted: true }`; any other failure propagates.
  */
-export async function callView(client: JsonRpcClient, to: string, data: string): Promise<ViewAnswer> {
-  const outcome = await ethCall(client, { to, data })
+export async function callView(
+  client: JsonRpcClient,
+  to: string,
+  data: string,
+  block = LATEST_BLOCK,
+): Promise<ViewAnswer> {
+  const outcome = await ethCall(client, { to, data }, block)
   return outcome.reverted ? { reverted: true } : outcome
 }
 
 /**
- * The first 32-byte word of a view's answer. A revert or an empty answer (a contract without the function, an
- * address without code) reads as 0; an answer that is anything else but a word is `upstream_error` saying `what`
- * could not be read, so "nothing" never stands for "unread".
+ * The first 32-byte word of a view's answer at `block`. A revert or an empty answer (a contract without the
+ * function, an address without code) reads as 0; an answer that is anything else but a word is `upstream_error`
+ * saying `what` could not be read, so "nothing" never stands for "unread".
  */
-export async function viewWord(client: JsonRpcClient, to: string, data: string, what: string): Promise<bigint> {
-  const answer = await callView(client, to, data)
+export async function viewWord(
+  client: JsonRpcClient,
+  to: string,
+  data: string,
+  what: string,
+  block = LATEST_BLOCK,
+): Promise<bigint> {
+  const answer = await callView(client, to, data, block)
   if (answer.reverted) return 0n
   const bytes = bytesOfHex(answer.data) ?? new Uint8Array()
   if (bytes.length === 0) return 0n
@@ -194,11 +238,11 @@ function decodeSymbol(bytes: Uint8Array): string | null {
  * (trailing zeros trimmed) and is `null` when the token has none or it cannot be decoded; it is the text the
  * token declared, chosen by whoever deployed it (`promptSymbol` says what a prompt may show).
  */
-export async function tokenFacts(client: JsonRpcClient, token: string): Promise<TokenFacts> {
-  if (!(await hasCode(client, token))) {
+export async function tokenFacts(client: JsonRpcClient, token: string, block = LATEST_BLOCK): Promise<TokenFacts> {
+  if (!(await hasCode(client, token, block))) {
     throw new ToolError("invalid_argument", `There is no contract at ${token} on ${client.name}.`)
   }
-  const decimals = await callView(client, token, DECIMALS_CALL)
+  const decimals = await callView(client, token, DECIMALS_CALL, block)
   const decimalsBytes = decimals.reverted ? undefined : bytesOfHex(decimals.data)
   const decimalsWord = decimalsBytes && decimalsBytes.length >= WORD_BYTES ? readWord(decimalsBytes, 0) : undefined
   if (decimalsWord === undefined || decimalsWord > MAX_TOKEN_DECIMALS) {
@@ -207,22 +251,31 @@ export async function tokenFacts(client: JsonRpcClient, token: string): Promise<
       `The contract at ${token} on ${client.name} is not an ERC-20 token: its decimals() could not be read or is above ${MAX_TOKEN_DECIMALS}.`,
     )
   }
-  return { decimals: Number(decimalsWord), symbol: await declaredSymbol(client, token) }
+  return { decimals: Number(decimalsWord), symbol: await declaredSymbol(client, token, block) }
 }
 
 /**
  * The symbol the contract at `token` declares through `symbol()`, decoded as `tokenFacts` does; `null` when it
  * reverts, answers nothing or answers what cannot be decoded.
  */
-export async function declaredSymbol(client: JsonRpcClient, token: string): Promise<string | null> {
-  const symbol = await callView(client, token, SYMBOL_CALL)
+export async function declaredSymbol(
+  client: JsonRpcClient,
+  token: string,
+  block = LATEST_BLOCK,
+): Promise<string | null> {
+  const symbol = await callView(client, token, SYMBOL_CALL, block)
   const symbolBytes = symbol.reverted ? undefined : bytesOfHex(symbol.data)
   return symbolBytes ? decodeSymbol(symbolBytes) : null
 }
 
 /** The ERC-20 balance of `owner` at `token`; 0 for a token that reverts or answers nothing. */
-export async function erc20Balance(client: JsonRpcClient, token: string, owner: string): Promise<bigint> {
-  return viewWord(client, token, balanceOfCall(owner), `The balance of ${owner} at ${token}`)
+export async function erc20Balance(
+  client: JsonRpcClient,
+  token: string,
+  owner: string,
+  block = LATEST_BLOCK,
+): Promise<bigint> {
+  return viewWord(client, token, balanceOfCall(owner), `The balance of ${owner} at ${token}`, block)
 }
 
 /**

@@ -2,7 +2,7 @@ import { ToolError } from "../errors"
 import type { JsonRpcClient } from "../rpc/client"
 import { parseEvmAddress } from "./address"
 import { bytesOfHex, readWord, WORD_BYTES } from "./abi"
-import { callView, viewWord } from "./reads"
+import { callView, LATEST_BLOCK, viewWord } from "./reads"
 import { erc1155BalanceOfCall, ownerOfCall, supportsInterfaceCall } from "./views"
 
 /** The ERC-165 interface ids a collection declares: ERC-721 and ERC-1155, as 8 hex digits. */
@@ -20,10 +20,14 @@ const ADDRESS_WORD_PADDING_DIGITS = 24
  * The standard `collection` declares through `supportsInterface`, ERC-721 first; `undefined` when it declares
  * neither (a revert, an empty answer and `false` all mean no). A failed read is not a no: it propagates.
  */
-export async function nftStandard(client: JsonRpcClient, collection: string): Promise<NftStandard | undefined> {
+export async function nftStandard(
+  client: JsonRpcClient,
+  collection: string,
+  block = LATEST_BLOCK,
+): Promise<NftStandard | undefined> {
   for (const standard of STANDARDS) {
     const what = `Whether ${collection} supports ${standard}`
-    if ((await viewWord(client, collection, supportsInterfaceCall(INTERFACE_IDS[standard]), what)) === 1n) {
+    if ((await viewWord(client, collection, supportsInterfaceCall(INTERFACE_IDS[standard]), what, block)) === 1n) {
       return standard
     }
   }
@@ -38,8 +42,9 @@ export async function erc721Owner(
   client: JsonRpcClient,
   collection: string,
   tokenId: bigint,
+  block = LATEST_BLOCK,
 ): Promise<string | undefined> {
-  const answer = await callView(client, collection, ownerOfCall(tokenId))
+  const answer = await callView(client, collection, ownerOfCall(tokenId), block)
   if (answer.reverted) return undefined
   const bytes = bytesOfHex(answer.data)
   if (!bytes || bytes.length < WORD_BYTES) {
@@ -59,11 +64,13 @@ export async function erc1155Balance(
   collection: string,
   owner: string,
   tokenId: bigint,
+  block = LATEST_BLOCK,
 ): Promise<bigint> {
   return viewWord(
     client,
     collection,
     erc1155BalanceOfCall(owner, tokenId),
     `The balance of ${owner} in #${tokenId} at ${collection}`,
+    block,
   )
 }
