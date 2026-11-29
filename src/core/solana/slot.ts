@@ -9,11 +9,12 @@ import {
   readAnswer,
   unreadable,
   wholeNumber,
+  type AccountEncoding,
   type SolanaAccount,
 } from "./reads"
 import type { SlotSummary } from "./read.schemas.shared"
 import { parseTokenAccount, type TokenAccountFacts } from "./reads.token"
-import { sleepOf } from "./send"
+import { sleepOf } from "./sleep"
 
 /** The most addresses one `getMultipleAccounts` takes. */
 const ACCOUNTS_PER_REQUEST = 100
@@ -128,7 +129,7 @@ export async function readAccounts(
   client: JsonRpcClient,
   read: SlotRead,
   addresses: readonly string[],
-  { encoding }: { encoding: "jsonParsed" | "base64" },
+  { encoding }: { encoding: AccountEncoding },
 ): Promise<(SolanaAccount | null)[]> {
   const method = "getMultipleAccounts"
   const accounts: (SolanaAccount | null)[] = []

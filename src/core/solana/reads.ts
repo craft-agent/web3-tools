@@ -61,6 +61,9 @@ const simulationSchema = z.object({
   }),
 })
 
+/** How a node is asked to encode an account's data. */
+export type AccountEncoding = "jsonParsed" | "base64"
+
 /** What the node parsed of an account's data (`jsonParsed`): the program's name, the kind of account and its fields. */
 export type ParsedAccountData = { program: string; type: string; info: Record<string, unknown> }
 
@@ -134,7 +137,7 @@ export function accountFromValue(
   client: JsonRpcClient,
   method: string,
   value: z.output<typeof accountValueSchema>,
-  encoding: "jsonParsed" | "base64",
+  encoding: AccountEncoding,
 ): SolanaAccount {
   const { lamports, owner, executable, data } = value
   const base = { lamports: BigInt(lamports), owner, executable }
@@ -153,7 +156,7 @@ export function accountFromValue(
 async function fetchAccount(
   client: JsonRpcClient,
   address: string,
-  encoding: "jsonParsed" | "base64",
+  encoding: AccountEncoding,
 ): Promise<SolanaAccount | null> {
   const schema = z.object({ value: accountValueSchema.nullable() })
   const { value } = await readAnswer(

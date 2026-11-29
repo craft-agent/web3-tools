@@ -1,4 +1,3 @@
-import { setTimeout as delay } from "node:timers/promises"
 import { formatAmount } from "../amount"
 import type { RpcDeps } from "../rpc/client"
 import { defineTool, type ToolSpec } from "../tool"
@@ -11,14 +10,10 @@ import { checkFunds, gateSend } from "./send.gate"
 import { transactionUrl } from "./send.lookup"
 import { runSolanaWrite } from "./send.run"
 import { sendInput, sendOutput, type SolanaSendArgs } from "./send.schema"
+import { sleepOf } from "./sleep"
 
 /** What a send's tool factory takes: the cluster's dependencies, and how the wait for a result pauses. */
 export type SendDeps = RpcDeps & { readonly sleep?: Sleep }
-
-/** How the wait for a result pauses: as the dependencies say, else with a timer that a cancellation cuts short. */
-export function sleepOf({ sleep }: SendDeps): Sleep {
-  return sleep ?? ((ms, signal) => delay(ms, undefined, { signal }))
-}
 
 const DESCRIPTION = [
   "Send SOL, an SPL token (Token or Token-2022) or a plain NFT of a Solana cluster from a labelled wallet to a wallet address.",
