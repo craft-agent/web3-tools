@@ -11,16 +11,19 @@ function byAccount(balances: readonly RawTokenBalance[] | null | undefined): Map
   return new Map((balances ?? []).map((balance) => [balance.accountIndex, balance]))
 }
 
-/** The accounts whose SOL changed, in account order, with the signed change in SOL. */
-function solChanges(chain: SolanaChain, keys: readonly string[], meta: RawMeta): BalanceChanges["sol"] {
+/** The accounts whose SOL changed, in account order, with the signed change in lamports. */
+export function solDeltas(keys: readonly string[], meta: RawMeta): { address: string; change: bigint }[] {
   return keys.flatMap((address, index) => {
     const change = BigInt(meta.postBalances[index]) - BigInt(meta.preBalances[index])
-    return change === 0n ? [] : [{ address, change: signedSolText(chain, change) }]
+    return change === 0n ? [] : [{ address, change }]
   })
 }
 
+/** One token account whose balance changed in a transaction: who owns it, the mint and the signed change in the mint's smallest unit. */
+export type TokenDelta = { account: string; owner: string | null; mint: string; change: bigint; decimals: number }
+
 /** The token accounts whose balance changed, in account order: an account that appears only before or only after counts from or to 0. */
-function tokenChanges(keys: readonly string[], meta: RawMeta): BalanceChanges["tokens"] {
+export function tokenDeltas(keys: readonly string[], meta: RawMeta): TokenDelta[] {
   const before = byAccount(meta.preTokenBalances)
   const after = byAccount(meta.postTokenBalances)
   const indexes = [...new Set([...before.keys(), ...after.keys()])].sort((a, b) => a - b)
@@ -32,16 +35,22 @@ function tokenChanges(keys: readonly string[], meta: RawMeta): BalanceChanges["t
     const change = BigInt(post?.uiTokenAmount.amount ?? "0") - BigInt(pre?.uiTokenAmount.amount ?? "0")
     if (change === 0n) return []
     const { decimals } = known.uiTokenAmount
-    return [
-      {
-        account: keys[index],
-        owner: post?.owner ?? pre?.owner ?? null,
-        mint: known.mint,
-        change: signedAmount(change, decimals),
-        decimals,
-      },
-    ]
+    return [{ account: keys[index], owner: post?.owner ?? pre?.owner ?? null, mint: known.mint, change, decimals }]
   })
+}
+
+function solChanges(chain: SolanaChain, keys: readonly string[], meta: RawMeta): BalanceChanges["sol"] {
+  return solDeltas(keys, meta).map(({ address, change }) => ({ address, change: signedSolText(chain, change) }))
+}
+
+function tokenChanges(keys: readonly string[], meta: RawMeta): BalanceChanges["tokens"] {
+  return tokenDeltas(keys, meta).map(({ account, owner, mint, change, decimals }) => ({
+    account,
+    owner,
+    mint,
+    change: signedAmount(change, decimals),
+    decimals,
+  }))
 }
 
 /**

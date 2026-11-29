@@ -56,7 +56,8 @@ export const transactionSchema = z.object({
 /** What `transaction` takes: the cluster's key and the signature, both optional until the method needs them. */
 export type TransactionArgs = { chain?: string; signature?: string }
 
-function isSignature(text: string): boolean {
+/** Whether `text` is a signature: base58 of 64 bytes. */
+export function isSignature(text: string): boolean {
   try {
     return base58.decode(text).length === SIGNATURE_BYTES
   } catch {

@@ -32,30 +32,31 @@ const metaSchema = z.object({
   loadedAddresses: z.object({ writable: z.array(z.string()), readonly: z.array(z.string()) }).nullish(),
 })
 
-const answerSchema = z
-  .object({
-    slot: wholeNumber,
-    blockTime: wholeNumber.nullish(),
-    version: z.union([z.literal("legacy"), wholeNumber]).optional(),
-    transaction: z.object({
-      signatures: z.array(z.string()),
-      message: z.object({
-        accountKeys: z.array(z.string()),
-        header: z.object({
-          numRequiredSignatures: wholeNumber,
-          numReadonlySignedAccounts: wholeNumber,
-          numReadonlyUnsignedAccounts: wholeNumber,
-        }),
-        recentBlockhash: z.string(),
-        instructions: z.array(instructionSchema),
+/** A transaction as `getTransaction` answers it in `json`, and as each entry of Helius's `getTransactionsForAddress` does in full. */
+export const rawTransactionSchema = z.object({
+  slot: wholeNumber,
+  blockTime: wholeNumber.nullish(),
+  version: z.union([z.literal("legacy"), wholeNumber]).optional(),
+  transaction: z.object({
+    signatures: z.array(z.string()),
+    message: z.object({
+      accountKeys: z.array(z.string()),
+      header: z.object({
+        numRequiredSignatures: wholeNumber,
+        numReadonlySignedAccounts: wholeNumber,
+        numReadonlyUnsignedAccounts: wholeNumber,
       }),
+      recentBlockhash: z.string(),
+      instructions: z.array(instructionSchema),
     }),
-    meta: metaSchema.nullable(),
-  })
-  .nullable()
+  }),
+  meta: metaSchema.nullable(),
+})
+
+const answerSchema = rawTransactionSchema.nullable()
 
 /** A transaction as `getTransaction` answers it in `json`. */
-export type RawTransaction = NonNullable<z.output<typeof answerSchema>>
+export type RawTransaction = z.output<typeof rawTransactionSchema>
 
 /** An instruction of it, outer or inner: its program and accounts by index into the transaction's accounts, and its data. */
 export type JsonInstruction = z.output<typeof instructionSchema>
