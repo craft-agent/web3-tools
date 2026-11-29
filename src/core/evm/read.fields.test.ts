@@ -20,6 +20,22 @@ describe("the fields of the new methods", () => {
       { method: "transaction", hash: HASH, block: 5 },
       { method: "transaction", hash: HASH, address: HARDHAT_ADDRESS_0 },
       { method: "decode", data: "0x", address: HARDHAT_ADDRESS_0 },
+      { method: "price", block: 5 },
+      { method: "price", address: HARDHAT_ADDRESS_0 },
+      { method: "price", limit: 5 },
+      { method: "token", token: HARDHAT_ADDRESS_0, query: "usdc" },
+      { method: "token", token: HARDHAT_ADDRESS_0, owner: HARDHAT_ADDRESS_0 },
+      { method: "token", token: HARDHAT_ADDRESS_0, blocks: 5 },
+      { method: "portfolio", address: HARDHAT_ADDRESS_0, token: HARDHAT_ADDRESS_0 },
+      { method: "portfolio", address: HARDHAT_ADDRESS_0, limit: 5 },
+      { method: "portfolio", address: HARDHAT_ADDRESS_0, cursor: "x" },
+      { method: "activity", address: HARDHAT_ADDRESS_0, block: 5 },
+      { method: "activity", address: HARDHAT_ADDRESS_0, blocks: 5 },
+      { method: "allowances", owner: HARDHAT_ADDRESS_0, address: HARDHAT_ADDRESS_0 },
+      { method: "allowances", owner: HARDHAT_ADDRESS_0, token: HARDHAT_ADDRESS_0 },
+      { method: "allowances", owner: HARDHAT_ADDRESS_0, cursor: "x" },
+      { method: "address", address: HARDHAT_ADDRESS_0, owner: HARDHAT_ADDRESS_0 },
+      { method: "block", blocks: 5 },
     ]
     for (const args of refused) {
       await expect(call(args)).rejects.toMatchObject({

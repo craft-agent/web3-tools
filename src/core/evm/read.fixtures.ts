@@ -18,11 +18,11 @@ export const TOPICS = {
 
 const topicOf = (address: string) => `0x${addressWord(address)}`
 
-/** A fake chain and the three fake services behind one `web3_evm_read`, with a `call` of its methods. */
-export function setupRead(chain = "ethereum") {
+/** A fake chain and the four fake services behind one `web3_evm_read`, with a `call` of its methods; `env` is the environment its keys are read from. */
+export function setupRead(chain = "ethereum", env: Record<string, string> = {}) {
   const fake = new FakeEvmChain(chain)
   const services = new FakeServices()
-  const tool = defineEvmRead({ fetch: services.fetch(fake.fetch), env: {} })
+  const tool = defineEvmRead({ fetch: services.fetch(fake.fetch), env })
   const call = (args: Record<string, unknown>) => invoke(tool, { chain, ...args }, CTX)
   return { fake, services, tool, call }
 }
