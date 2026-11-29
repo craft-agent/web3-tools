@@ -605,8 +605,10 @@ and every entry point checks them the same way.
   fee, an operator fee), so a fee ceiling covers what the chain will really
   take.
 - **Every system contract comes from the table**: a chain's USDC, Circle's
-  CCTP contracts, Hyperliquid's bridge. A token a call sends is named by its
-  address; nothing else a call signs is chosen by the caller.
+  CCTP contracts, Hyperliquid's bridge, and Solana's programs (System, SPL
+  Token, Token-2022, Associated Token Account, Compute Budget, Token
+  Metadata). A token a call sends is named by its address; nothing else a
+  call signs is chosen by the caller.
 - **A chain is reached through its public endpoint, or a provider when its
   key is set**: `ALCHEMY_API_KEY` for EVM chains, `HELIUS_API_KEY` for Solana
   and `ETHERSCAN_API_KEY` for verified contract sources, the names those
@@ -745,6 +747,44 @@ and every entry point checks them the same way.
   ledger row's id. Nothing after the broadcast turns the reply into an error:
   a failed read while waiting reports `pending`.
 
+## Solana writes
+
+- **A Solana write is a legacy message the package encodes and signs
+  itself**, from the fixed instructions of its kind and the programs in the
+  table: a System transfer; SPL `TransferChecked` under the mint's own program
+  (Token or Token-2022) from the sender's associated token account to the
+  recipient's, which `CreateIdempotent` makes when it is missing; SPL
+  `Revoke`; and the compute budget. Its first signature is its id, known
+  before it is sent.
+- **The recipient is a wallet**: an account the System Program owns, or an
+  on-curve address with no account yet. A program, a token account, a mint,
+  an account another program owns, a nonce account and an off-curve address
+  with no account are refused: SOL sent to them may be stuck, and a token
+  account created for an address no one can sign for is lost.
+- **Rent is read on every call**, never fixed, since the network lowers it.
+  SOL that would leave a new account below the rent-exempt minimum, or the
+  sender between 0 and it, is refused; the rent of a token account a send
+  creates is a fact of the prompt.
+- **A token whose extensions change the transfer is refused**: a Token-2022
+  transfer fee, transfer hook, non-transferable mint, confidential transfers,
+  a memo the destination requires, new accounts frozen by default, or a paused
+  mint. The person would be told one amount while the chain moved another, or
+  a stranger's program would run. Display-only extensions are sent, and so
+  are a transfer hook with no program and a transfer fee whose current and
+  next settings charge nothing, which change nothing as they stand (a mint
+  set otherwise after the prompt is caught when the send is built again).
+  An extension the package does not know is refused. A permanent delegate,
+  which can move any holder's tokens, is named in the prompt.
+- **An NFT is sent only when it is a plain one**, read from its Metaplex
+  metadata on-chain: a programmable NFT must move through Token Metadata's own
+  instruction, and compressed and Core assets have no SPL mint. No indexer
+  decides what is signed.
+- **The fee is the base fee and a priority fee**, within `max_fee` in
+  lamports: the compute-unit limit is what simulation consumed plus a tenth,
+  and its price comes from recent prioritization fees. The blockhash and the
+  compute budget are taken in `execute` and not pinned; the other
+  instructions are.
+
 ## The ledger
 
 - **Every write is a row in the ledger before it is broadcast**
@@ -800,7 +840,8 @@ package adds to it.
   as `stale`. A read gives those beforehand.
 - **The facts of this package** are listed here with the tools that use them,
   as each domain ships. Each tool's labels come in this order, and the Japanese
-  words of every label and template are in `src/core/evm/words.ts`.
+  words of every label and template are in `src/core/evm/words.ts` for EVM and
+  `src/core/solana/words.ts` for Solana.
 
   `web3_evm_send`:
   - `Recipient`: the address that receives, whole, in checksum case; the one an
@@ -825,6 +866,31 @@ package adds to it.
     address with the symbol it declares quoted.
   - `Revokes`: `the allowance` or `the operator approval`, never an amount,
     which moves with every spend.
+  - `Max fee`: as above.
+
+  `web3_solana_send`:
+  - `Recipient`: the wallet address that receives, whole.
+  - `Own wallet`: `your wallet <label>` (`<label>#<index>` for a seed phrase's
+    account) when the recipient is one of the user's own, else
+    `not one of your wallets`.
+  - `Token`: the native coin of the cluster, or the mint's address with the
+    symbol it declares quoted (no symbol when it is not fit to show). An NFT
+    send has `NFT` in its place, the mint with its symbol quoted, and no
+    `Amount`.
+  - `Amount`: the amount in the token's units, with its smallest units and
+    decimals (lamports for SOL).
+  - `Token account`: only when the send creates the recipient's token account:
+    the rent in lamports, which the sender pays.
+  - `Permanent delegate`: only for a token that has one: its address, which can
+    move any holder's tokens.
+  - `Max fee`: the fee ceiling in lamports, and in SOL.
+
+  `web3_solana_revoke`:
+  - `Delegate`: the address whose approval is revoked, whole, as the token
+    account names it now.
+  - `Token`: the mint's address with the symbol it declares quoted.
+  - `Revokes`: `the delegate's approval`, never an amount, which moves with
+    every spend.
   - `Max fee`: as above.
 
 ## Grants
