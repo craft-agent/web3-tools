@@ -127,7 +127,8 @@ export const revertSchema = z.object({
   data: z.string().optional().describe("unknown: the data, cut at 1024 bytes."),
 })
 
-const lookupSchema = z.object({
+/** What a lookup of verified sources said: whether the contract is verified, by whom, or what failed. */
+export const lookupSchema = z.object({
   status: z.enum(["verified", "unverified", "not_read"]).describe("not_read is no answer: a source failed."),
   source: z.enum(["sourcify", "etherscan"]).optional().describe("verified: who verified it."),
   name: z.string().nullable().optional().describe("verified: the contract's name."),
@@ -149,7 +150,8 @@ const lookupSchema = z.object({
     .describe("not_read: the sources that failed."),
 })
 
-const proxySchema = z.object({
+/** What an address holds at a block, and the proxy pattern a contract follows. */
+export const proxySchema = z.object({
   kind: z.enum(["account", "delegated_account", "contract"]).describe("What the address holds."),
   code_size: z.number().int().describe("The size of its code in bytes."),
   delegate_to: z.string().optional().describe("delegated_account: the address its EIP-7702 delegation names."),
@@ -164,7 +166,8 @@ const proxySchema = z.object({
     .describe("The proxy pattern the contract follows; null for none."),
 })
 
-const authorizationSchema = z.object({
+/** One EIP-7702 authorization, with the warning that signing it hands the account's code to the delegate. */
+export const authorizationSchema = z.object({
   chain_id: z.string().describe("The chain the authorization is for; 0 means any."),
   delegate: z.string().describe("The address whose code the signer's account would run."),
   nonce: z.string(),
@@ -188,6 +191,11 @@ const transactionSchema = z.object({
   from: z.string().nullable().describe("The sender recovered from the signature; null when unsigned."),
 })
 
+/** Whether Sourcify's signature database was needed and answered. */
+export const signaturesSchema = z
+  .enum(["read", "not_read", "not_needed"])
+  .describe("Sourcify's signature database: read, not_read (it failed: no negative answer) or not_needed.")
+
 /** The `decode` result of `web3_evm_read`. */
 export const decodeSchema = z.object({
   kind: z.enum(["call", "log", "transaction", "error"]).describe("What the bytes were taken for."),
@@ -209,7 +217,5 @@ export const decodeSchema = z.object({
   log: decodingSchema.optional().describe("log: how the log decoded."),
   error: revertSchema.optional().describe("error: how the revert data decoded."),
   transaction: transactionSchema.optional().describe("transaction: the raw transaction."),
-  signatures: z
-    .enum(["read", "not_read", "not_needed"])
-    .describe("Sourcify's signature database: read, not_read (it failed: no negative answer) or not_needed."),
+  signatures: signaturesSchema,
 })

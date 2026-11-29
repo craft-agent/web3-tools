@@ -7,7 +7,7 @@ import { bytesOfHex } from "./abi"
 import { decodeRawTransaction, MAX_DECODE_BYTES, type RawTransactionInfo } from "./abi.codec"
 import { decodeCalldata, decodeEventLog, decodeRevertData, type DecodeContext } from "./abi.decode"
 import type { SourceDeps, VerifiedLookup } from "./abi.sources.types"
-import { blockArgSchema, resolveBlock, type BlockArg, type PinnedBlock } from "./block"
+import { blockArgSchema, HASH_PATTERN, resolveBlock, type BlockArg, type PinnedBlock } from "./block"
 import { parseEvmAddress } from "./address"
 import { isEnsName, resolveEnsName } from "./ens"
 import { resolveContractAbi, type ResolvedAbi } from "./proxy"
@@ -56,10 +56,11 @@ export const decodeInput = {
 
 type DecodeResult = z.output<typeof decodeSchema>
 
-const HASH_PATTERN = /^0x[0-9a-fA-F]{64}$/
 const TYPED_TRANSACTION_TYPES = [0x01, 0x02, 0x03, 0x04]
 const RLP_LIST_MIN = 0xc0
-const AUTHORIZATION_WARNING =
+
+/** What an EIP-7702 authorization does, said wherever one is shown. */
+export const AUTHORIZATION_WARNING =
   "Signing an authorization sets the code of the signer's account to a delegation to the delegate: that address's code then runs as the account, with its funds and permissions."
 
 function refuse(problem: string): ToolError {
@@ -119,7 +120,7 @@ function checkFields(args: DecodeArgs, kind: string): void {
 }
 
 /** What a lookup said, without its ABI and layout: whether it verified, who did and what failed. */
-function lookupSummary(lookup: VerifiedLookup): NonNullable<DecodeResult["abi"]>["contract"] {
+export function lookupSummary(lookup: VerifiedLookup): NonNullable<DecodeResult["abi"]>["contract"] {
   if (lookup.status === "verified") {
     const { source, name, compiler, match, abi_items_dropped } = lookup
     return { status: "verified", source, name, compiler, match, abi_items_dropped }
@@ -127,6 +128,10 @@ function lookupSummary(lookup: VerifiedLookup): NonNullable<DecodeResult["abi"]>
   if (lookup.status === "unverified")
     return { status: "unverified", checked: lookup.checked, unchecked: lookup.unchecked }
   return { status: "not_read", failures: lookup.failures }
+}
+
+export function resolvedAbiSummary({ contract, implementation }: ResolvedAbi): NonNullable<DecodeResult["abi"]> {
+  return { contract: lookupSummary(contract), implementation: implementation ? lookupSummary(implementation) : null }
 }
 
 /** What reading the contract's ABI at one block gave. */
@@ -156,10 +161,7 @@ function targetFields(target: Target | undefined): Pick<DecodeResult, "chain" | 
     chain: chain.key,
     block: { number: String(pinned.number), hash: pinned.hash },
     to: { address, ens },
-    abi: {
-      contract: lookupSummary(resolved.contract),
-      implementation: resolved.implementation ? lookupSummary(resolved.implementation) : null,
-    },
+    abi: resolvedAbiSummary(resolved),
     proxy: resolved.proxy,
   }
 }
