@@ -111,7 +111,7 @@ describe("price: a search by symbol or name", () => {
     "optimistic-ethereum": "not an address",
   }
 
-  test("candidates with their price and contracts on the chains of the table only, and none chosen", async () => {
+  test("candidates with their price and contracts on the chains of the table only (Solana's mint too), and none chosen", async () => {
     const { services, read } = setup()
     services.coingecko
       .addSearch("usdc", [
@@ -136,6 +136,7 @@ describe("price: a search by symbol or name", () => {
           addresses: [
             { chain: "ethereum", address: "0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48" },
             { chain: "base", address: "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913" },
+            { chain: "solana", address: "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v" },
           ],
         },
         {
@@ -151,6 +152,24 @@ describe("price: a search by symbol or name", () => {
       note: "candidates share the symbol; none is chosen",
       not_read: [],
     })
+  })
+
+  test("a Solana mint is listed as base58 on the solana chain, and one that is no address is left out", async () => {
+    const { services, read } = setup()
+    const mint = "DezXAZ8z7PnrnRJjz3wXBoRgixCa6xjnB7YaB1pPB263"
+    services.coingecko
+      .addSearch("bonk", [
+        { id: "bonk", name: "Bonk", symbol: "BONK" },
+        { id: "bad", name: "Bad Bonk", symbol: "BONK" },
+      ])
+      .setCoinList([
+        { id: "bonk", name: "Bonk", symbol: "BONK", platforms: { solana: mint } },
+        { id: "bad", name: "Bad Bonk", symbol: "BONK", platforms: { solana: "not base58 0OIl" } },
+      ])
+
+    const { candidates } = (await read({ query: "bonk" })) as { candidates: { addresses: unknown[] }[] }
+
+    expect(candidates.map(({ addresses }) => addresses)).toEqual([[{ chain: "solana", address: mint }], []])
   })
 
   test("a coin list that could not be read is named, never read as coins without contracts", async () => {
