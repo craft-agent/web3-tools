@@ -10,6 +10,19 @@ export const ALCHEMY_KEY_VARIABLE = "ALCHEMY_API_KEY"
 /** The variable holding the Helius key, which serves Solana. */
 export const HELIUS_KEY_VARIABLE = "HELIUS_API_KEY"
 
+/** The variable holding the Etherscan key, which serves verified contract sources. */
+export const ETHERSCAN_KEY_VARIABLE = "ETHERSCAN_API_KEY"
+
+/** The variable holding the CoinGecko demo key, which serves prices. */
+export const COINGECKO_KEY_VARIABLE = "COINGECKO_DEMO_API_KEY"
+
+const MASKED_KEY_VARIABLES = [
+  ALCHEMY_KEY_VARIABLE,
+  HELIUS_KEY_VARIABLE,
+  ETHERSCAN_KEY_VARIABLE,
+  COINGECKO_KEY_VARIABLE,
+] as const
+
 /** Who answers a call: a provider the key selects, or the chain table's public endpoint. */
 export type Provider = "alchemy" | "helius" | "public"
 
@@ -26,7 +39,8 @@ const PROVIDER_LABELS: Readonly<Record<Provider, string>> = {
   public: "public endpoint",
 }
 
-function keyFrom(env: Env, variable: string): string | undefined {
+/** The key of `variable` in `env`, trimmed; `undefined` when it is unset or blank. */
+export function keyFrom(env: Env, variable: string): string | undefined {
   const key = env[variable]?.trim()
   return key ? key : undefined
 }
@@ -67,9 +81,9 @@ export function solanaEndpoint(chain: SolanaChain, env: Env = process.env): Endp
   return { url: chain.rpc, headers: {}, provider: "public" }
 }
 
-/** Every provider key that is set, as the value to mask from anything a client returns or throws. */
+/** Every provider and service key that is set, as the value to mask from anything a client returns or throws. */
 export function providerSecrets(env: Env = process.env): string[] {
-  return [ALCHEMY_KEY_VARIABLE, HELIUS_KEY_VARIABLE].flatMap((variable) => keyFrom(env, variable) ?? [])
+  return MASKED_KEY_VARIABLES.flatMap((variable) => keyFrom(env, variable) ?? [])
 }
 
 /** How a provider is named in a message. */
