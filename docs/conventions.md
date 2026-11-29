@@ -640,7 +640,9 @@ and every entry point checks them the same way.
   at different blocks can contradict each other: a balance and a total that
   never coexisted. A past block on an endpoint that keeps no history fails as
   such (`upstream_error` with `details.reason` `no_history`), never answered
-  at another block.
+  at another block. The one exception is ENS, which lives on its own chain: an
+  address's primary name is read on the ENS chain at its latest block, and the
+  result says so (`ens.chain`).
 - **Many values in one request.** Contract reads at one block go through
   Multicall3 (`aggregate3`, a failure allowed per call) where the chain table
   has it, else as single calls pinned to the same block. One request holds
