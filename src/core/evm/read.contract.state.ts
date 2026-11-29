@@ -10,7 +10,7 @@ import type { MergedAbiItem } from "./proxy"
 import type { ContractResult } from "./read.contract.schema"
 
 /** The most state functions that are called. */
-const MAX_STATE = 25
+export const MAX_STATE = 25
 
 /** The state functions that are read first, in this order; the rest follow alphabetically. */
 const PRIORITY = [
@@ -36,6 +36,9 @@ const SIMPLE_OUTPUT = /^(?:address|bool|u?int\d+|bytes\d*|string)$/
 /** What reading a contract's state came to. */
 export type StateReading = Pick<ContractResult, "state" | "state_omitted" | "state_unread">
 
+/** Which state functions are called first: a function with a lower rank is read before one with a higher, the rest of a tie alphabetically. */
+export type StateRank = (name: string) => number
+
 function isStateFunction({ item }: MergedAbiItem): boolean {
   const [output] = item.outputs ?? []
   return (
@@ -53,8 +56,8 @@ function priorityOf(name: string): number {
   return index < 0 ? PRIORITY.length : index
 }
 
-function byPriority(a: AbiItem, b: AbiItem): number {
-  return priorityOf(a.name) - priorityOf(b.name) || (a.name < b.name ? -1 : a.name > b.name ? 1 : 0)
+function byRank(rank: StateRank): (a: AbiItem, b: AbiItem) => number {
+  return (a, b) => rank(a.name) - rank(b.name) || (a.name < b.name ? -1 : a.name > b.name ? 1 : 0)
 }
 
 function unreadBecause(items: readonly AbiItem[], reason: string): StateReading["state_unread"] {
@@ -66,7 +69,8 @@ function unreadBecause(items: readonly AbiItem[], reason: string): StateReading[
  * `bytesN`, a string or bytes) on `address` at `block`, and decodes the answers. Constants (names in capitals) are
  * skipped; `owner`, `admin`, `paused`, `implementation` and the token facts come first, the rest alphabetically, and
  * at most 25 are called, the others counted. A function that reverted, whose answer does not decode, or whose batch
- * failed is listed as unread with the reason, so a value that was not read is never read as an answer.
+ * failed is listed as unread with the reason, so a value that was not read is never read as an answer. A caller
+ * that needs other functions first gives its own `rank`.
  */
 export async function readState(
   client: JsonRpcClient,
@@ -74,11 +78,12 @@ export async function readState(
   address: string,
   block: PinnedBlock,
   abi: readonly MergedAbiItem[],
+  rank: StateRank = priorityOf,
 ): Promise<StateReading> {
   const candidates = abi
     .filter(isStateFunction)
     .map(({ item }) => item)
-    .sort(byPriority)
+    .sort(byRank(rank))
   const items = candidates.slice(0, MAX_STATE)
   const omitted = candidates.length - items.length
   if (items.length === 0) return { state: [], state_omitted: omitted, state_unread: [] }

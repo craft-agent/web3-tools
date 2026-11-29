@@ -1,30 +1,16 @@
-import { evmChain, type EvmChain } from "../chains/evm"
-import { ToolError } from "../errors"
-import { evmClient, type RpcDeps } from "../rpc/client"
+import type { RpcDeps } from "../rpc/client"
 import type { ToolContext } from "../tool"
 import type { VerifiedLookup } from "./abi.sources.types"
-import { resolveBlock, type BlockArg, type PinnedBlock } from "./block"
+import type { BlockArg } from "./block"
 import { classifyPowers } from "./contract.powers"
-import { resolveContractAbi, type ProxyDetection, type ResolvedAbi } from "./proxy"
-import { guessFunctions } from "./read.contract.guess"
-import { listAbi } from "./read.contract.items"
+import type { ResolvedAbi } from "./proxy"
+import { readContractParts } from "./read.contract.parts"
 import type { ContractResult } from "./read.contract.schema"
-import { readState } from "./read.contract.state"
 import { resolvedAbiSummary } from "./read.decode"
 import { storageLayoutOf } from "./read.storage.layout"
-import { required, resolveSubject } from "./read.subject"
-import { LATEST_BLOCK } from "./reads"
 
 /** What `contract` takes: the chain, the contract (an address or an ENS name) and the block it is read at. */
 export type ContractArgs = { chain?: string; address?: string; block?: BlockArg }
-
-function notAContract(chain: EvmChain, address: string, block: PinnedBlock, held: ProxyDetection): ToolError {
-  const account = `${address} is an account, not a contract, on ${chain.name} at block ${block.number}`
-  return new ToolError(
-    "invalid_argument",
-    held.delegate_to === undefined ? `${account}.` : `${account}; it delegates to ${held.delegate_to} (EIP-7702).`,
-  )
-}
 
 /** What a lookup that is not verified says, for `not_read`; nothing for a verified one. */
 function unverifiedNote(subject: string, lookup: VerifiedLookup | null): string[] {
@@ -56,21 +42,11 @@ function abiNotes(resolved: ResolvedAbi, verified: boolean): string[] {
  * block the result names.
  */
 export async function readContract(args: ContractArgs, ctx: ToolContext, deps: RpcDeps): Promise<ContractResult> {
-  const chain = evmChain(required(args.chain, "chain", "contract"))
-  const options = { ...deps, signal: ctx.signal }
-  const { address, ens } = await resolveSubject(required(args.address, "address", "contract"), chain, options)
-  const client = evmClient(chain, options)
-  const pinned = await resolveBlock(client, args.block ?? LATEST_BLOCK)
-  const resolved = await resolveContractAbi(chain, client, address, pinned, options)
-  if (resolved.proxy.kind !== "contract") throw notAContract(chain, address, pinned, resolved.proxy)
-  const verified = resolved.contract.status === "verified" || resolved.implementation?.status === "verified"
-  const listing = listAbi(resolved.abi)
-  const [reading, guess] = await Promise.all([
-    verified
-      ? readState(client, chain, address, pinned, resolved.abi)
-      : { state: [], state_omitted: 0, state_unread: [] },
-    verified ? undefined : guessFunctions(client, address, resolved, pinned, options),
-  ])
+  const { chain, address, ens, pinned, resolved, verified, listing, reading, guess } = await readContractParts(
+    { method: "contract", field: "address", chain: args.chain, subject: args.address, block: args.block },
+    ctx,
+    deps,
+  )
   const own = resolved.contract.status === "verified" ? resolved.contract : null
   const { writes, ...abiLists } = listing
   return {

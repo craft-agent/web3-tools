@@ -70,6 +70,13 @@ function addressOfWord(value: bigint): string | null {
   return parseEvmAddress(`0x${value.toString(16).padStart(ADDRESS_DIGITS, "0")}`)
 }
 
+/** The address the EIP-7702 delegation `code` (as `0x` hex) names; `null` for any other code. */
+export function delegateOfCode(code: string): string | null {
+  const digits = code.slice(2)
+  if (!digits.startsWith(DELEGATION_PREFIX) || digits.length !== DELEGATION_PREFIX.length + ADDRESS_DIGITS) return null
+  return parseEvmAddress(`0x${digits.slice(DELEGATION_PREFIX.length)}`)
+}
+
 function minimalProxyTarget(digits: string): string | null {
   for (const { prefix, suffix } of [EIP1167, EIP7511]) {
     if (
@@ -121,10 +128,8 @@ export async function detectProxy(
   const digits = code.slice(2)
   const codeSize = digits.length / 2
   if (codeSize === 0) return { kind: "account", code_size: 0, proxy: null }
-  if (digits.startsWith(DELEGATION_PREFIX) && digits.length === DELEGATION_PREFIX.length + ADDRESS_DIGITS) {
-    const delegate = parseEvmAddress(`0x${digits.slice(DELEGATION_PREFIX.length)}`)
-    return { kind: "delegated_account", code_size: codeSize, delegate_to: delegate, proxy: null }
-  }
+  const delegate = delegateOfCode(code)
+  if (delegate !== null) return { kind: "delegated_account", code_size: codeSize, delegate_to: delegate, proxy: null }
   const base = { kind: "contract" as const, code_size: codeSize }
   const minimal = minimalProxyTarget(digits)
   if (minimal !== null) return { ...base, proxy: { type: "eip1167", implementation: minimal } }

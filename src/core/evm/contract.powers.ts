@@ -109,7 +109,7 @@ const RULES: Readonly<Record<PowerClass, Rule>> = {
 }
 
 /** The words of a name in lower case: split at `_` and `$`, at digits, at a capital after a lower-case letter, and after an acronym. */
-function wordsOf(name: string): string[] {
+export function wordsOf(name: string): string[] {
   return name
     .replace(/([a-z])([A-Z])/g, "$1 $2")
     .replace(/([A-Z]+)([A-Z][a-z])/g, "$1 $2")
