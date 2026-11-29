@@ -71,8 +71,11 @@ export type FakePermit2 = { kind: "permit2"; allowances: Map<string, Permit2Allo
 /** One allowance of the fake Permit2: what `allowance(owner, token, spender)` answers. */
 export type Permit2Allowance = { amount: bigint; expiration: bigint; nonce: bigint }
 
-/** A contract that answers fixed return data (`0x` hex) by selector (8 lower case hex digits, without `0x`), and reverts for any other call. */
-export type FakeStaticContract = { kind: "static"; answers: Map<string, string> }
+/**
+ * A contract that answers fixed return data (`0x` hex) by selector (8 lower case hex digits, without `0x`), and reverts
+ * for any other call. `reverts` makes a selector revert with fixed revert data (`0x` hex), a custom error's for one.
+ */
+export type FakeStaticContract = { kind: "static"; answers: Map<string, string>; reverts?: Map<string, string> }
 
 export type FakeContract = FakeErc20 | FakeErc721 | FakeErc1155 | FakePlainContract | FakeStaticContract | FakePermit2
 
@@ -331,7 +334,10 @@ export function runContractCall(contract: FakeContract, caller: string, data: st
     case "plain":
       return { returns: NOTHING }
     case "static": {
-      const answer = bytes && contract.answers.get(bytesToHex(bytes.subarray(0, SELECTOR_BYTES)))
+      const selector = bytes ? bytesToHex(bytes.subarray(0, SELECTOR_BYTES)) : undefined
+      const reverting = selector === undefined ? undefined : contract.reverts?.get(selector)
+      if (reverting !== undefined) return { revert: "", data: reverting }
+      const answer = selector === undefined ? undefined : contract.answers.get(selector)
       return answer === undefined ? revert() : { returns: answer }
     }
     case "erc20":
