@@ -14,7 +14,7 @@ export type AddressStandards = NonNullable<z.output<typeof addressSchema>["stand
 const ZERO_ADDRESS = `0x${"0".repeat(40)}`
 
 /** The word a call answered, or `undefined` for a revert and for an answer that is not at least a word. */
-function wordOf(result: CallResult | undefined): bigint | undefined {
+export function wordOf(result: CallResult | undefined): bigint | undefined {
   const bytes = result?.ok ? bytesOfHex(result.data) : undefined
   return bytes && bytes.length >= WORD_BYTES ? readWord(bytes, 0) : undefined
 }
