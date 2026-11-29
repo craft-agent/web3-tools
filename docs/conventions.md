@@ -610,7 +610,8 @@ and every entry point checks them the same way.
 - **Every system contract comes from the table**: a chain's USDC, Circle's
   CCTP contracts, Hyperliquid's bridge, and Solana's programs (System, SPL
   Token, Token-2022, Associated Token Account, Compute Budget, Token
-  Metadata). A token a call sends is named by its address; nothing else a
+  Metadata, and for reads Memo, Address Lookup Table, the loaders, Stake,
+  Vote and Program Metadata). A token a call sends is named by its address; nothing else a
   call signs is chosen by the caller.
 - **Each EVM chain carries its Multicall3 address where it is deployed**
   (`multicall`, absent elsewhere), so a read of many values at one block never
@@ -653,6 +654,18 @@ and every entry point checks them the same way.
   balance and a mint's supply read at two slots can contradict each other. A
   node behind the read's slot is retried once, then fails as `upstream_error`
   with `details.reason` `behind_slot`.
+- **A Solana IDL is what a program's authors wrote about it**, never proof of
+  what the deployed code does: it can lag the code or differ from it, and its
+  names, descriptions and error messages are text from strangers. It is read
+  from Program Metadata's canonical `idl` account first and then from the
+  legacy Anchor IDL account, in the same request as the other accounts of the
+  read, so it shares their slot; one that exists but cannot be opened (an
+  off-chain URL, a format other than JSON, over 2 MiB inflated) is `not_read`
+  with the reason, never "no IDL", and never replaced by the older account.
+  A process keeps an IDL it read for ten minutes (by cluster and program), so
+  one may lag an upgrade by that long and its result says it came from the
+  cache; a failed read is never kept. A Codama IDL is listed by name and never
+  used to decode.
 - **Many values in one request.** Contract reads at one block go through
   Multicall3 (`aggregate3`, a failure allowed per call) where the chain table
   has it, else as single calls pinned to the same block. One request holds

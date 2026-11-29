@@ -91,6 +91,26 @@ export function findProgramAddress(seeds: readonly Uint8Array[], programId: stri
   throw new ToolError("internal_error", "No bump seed gave a program address off the curve.")
 }
 
+/**
+ * The address `sha256(base ‖ seed ‖ owner)` of an account made with a seed (`Pubkey::create_with_seed`): `seed` is
+ * UTF-8 text of at most 32 bytes, and `owner` must not end with the marker of program derived addresses.
+ */
+export function createWithSeed(base: string, seed: string, owner: string): string {
+  const seedBytes = utf8ToBytes(seed)
+  if (seedBytes.length > MAX_SEED_BYTES) {
+    throw new ToolError("invalid_argument", `A seed of an address is at most ${MAX_SEED_BYTES} bytes.`)
+  }
+  const ownerBytes = solanaAddressBytes(owner, "owner")
+  const tail = ownerBytes.subarray(ownerBytes.length - PDA_MARKER.length)
+  if (tail.every((byte, index) => byte === PDA_MARKER[index])) {
+    throw new ToolError(
+      "invalid_argument",
+      "The owner of an address made with a seed must not end with the marker of program derived addresses.",
+    )
+  }
+  return base58.encode(sha256(concatBytes(solanaAddressBytes(base, "base"), seedBytes, ownerBytes)))
+}
+
 /** The associated token account of `owner` for `mint` under `tokenProgram`: seeds `[owner, tokenProgram, mint]` under the Associated Token Account program. */
 export function associatedTokenAddress(owner: string, mint: string, tokenProgram: string): string {
   const seeds = [

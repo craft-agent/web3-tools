@@ -11,7 +11,7 @@ export type SolanaMessage = { feePayer: string; recentBlockhash: string; instruc
 export const MAX_TRANSACTION_BYTES = 1232
 
 /** The most accounts a message names: an instruction indexes them with one byte. */
-const MAX_ACCOUNTS = 256
+export const MAX_ACCOUNTS = 256
 
 /** The byte length of an ed25519 signature. */
 export const SIGNATURE_BYTES = 64
@@ -68,7 +68,7 @@ export function decodeCompactU16(bytes: Uint8Array, offset = 0): { value: number
 }
 
 /** Reads bytes front to back, refusing what a message cannot hold. */
-class Reader {
+export class Reader {
   position = 0
 
   constructor(private readonly bytes: Uint8Array) {}
