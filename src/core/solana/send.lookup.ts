@@ -26,6 +26,11 @@ export function transactionUrl(chain: SolanaChain, signature: string): string {
   return `${chain.explorer}/tx/${signature}${clusterQuery(chain)}`
 }
 
+/** The address's page on the cluster's block explorer. */
+export function addressUrl(chain: SolanaChain, address: string): string {
+  return `${chain.explorer}/address/${address}${clusterQuery(chain)}`
+}
+
 /** The slot's block page on the cluster's block explorer. */
 export function blockUrl(chain: SolanaChain, slot: bigint): string {
   return `${chain.explorer}/block/${slot}${clusterQuery(chain)}`
