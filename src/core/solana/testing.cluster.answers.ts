@@ -14,7 +14,13 @@ export const NODE_ERROR_CODES = {
   invalidParams: -32602,
   transactionFailed: -32002,
   signatureFailure: -32003,
+  minContextSlot: -32016,
 } as const
+
+/** The refusal of a request the node cannot answer as asked: a bad parameter, quoted in `message`. */
+export function invalidParams(message: string): FakeRpcAnswer {
+  return { error: { code: NODE_ERROR_CODES.invalidParams, message } }
+}
 
 /** A promise that never settles, for an answer that never comes. */
 export const never = () => new Promise<never>(() => {})

@@ -8,6 +8,7 @@ import { fakeRpc, type FakeRpcAnswer, type FakeRpcRequest } from "../rpc/testing
 import { associatedTokenAddress, metadataAddress } from "./address"
 import {
   inContext,
+  invalidParams,
   NODE_ERROR_CODES,
   never,
   preflightError,
@@ -16,6 +17,7 @@ import {
 } from "./testing.cluster.answers"
 import { runTransaction } from "./testing.cluster.exec"
 import { encodeMetadata, type MetadataInit } from "./testing.cluster.metadata"
+import { ENCODINGS, minContextRefusal, multipleAccounts, tokenAccountsByOwner } from "./testing.cluster.reads"
 import {
   accountValue,
   DEFAULT_LAMPORTS_PER_BYTE,
@@ -98,17 +100,11 @@ const DEFAULT_DECIMALS = 6
 
 const BLOCKHASH_SEED = utf8ToBytes("fake blockhash")
 
-const ENCODINGS = ["jsonParsed", "base64"] as const
-
 /** The blockhash of block `height`: the same one every time, and a different one for each height. */
 function blockhashAt(height: bigint): string {
   const bytes = new Uint8Array(8)
   new DataView(bytes.buffer).setBigUint64(0, height)
   return base58.encode(sha256(concatBytes(BLOCKHASH_SEED, bytes)))
-}
-
-function invalidParams(message: string): FakeRpcAnswer {
-  return { error: { code: NODE_ERROR_CODES.invalidParams, message } }
 }
 
 /**
@@ -121,8 +117,9 @@ function invalidParams(message: string): FakeRpcAnswer {
  * payer only, so one whose instructions would fail is accepted and lands with its error, as with `skipPreflight`.
  *
  * Setup: `setBalance`, `setAccount`, `addMint`, `addTokenAccount`, `addAssociatedTokenAccount`, `addMetadata`. Control:
- * `land`, `advance`, `failSend`, `inject`, `revertWhen`, and the fields `blockHeight`, `lamportsPerByte` and
- * `priorityFees`. Assertions: `requests`, `requestsOf`, `pending`, `statusOf`, `balanceOf`, `tokenBalanceOf`, `entryAt`.
+ * `land`, `advance`, `failSend`, `inject`, `revertWhen`, `onRequest`, and the fields `blockHeight`, `lamportsPerByte`
+ * and `priorityFees`. A request that names a `minContextSlot` above the cluster's slot is refused with -32016, as by a
+ * node that is behind. Assertions: `requests`, `requestsOf`, `pending`, `statusOf`, `balanceOf`, `tokenBalanceOf`, `entryAt`.
  */
 export class FakeSolanaCluster {
   readonly chain: SolanaChain
@@ -133,6 +130,8 @@ export class FakeSolanaCluster {
   priorityFees: bigint[] = []
   /** A landed transaction for which this says true fails: the fee is charged and nothing else happens. */
   revertWhen: (tx: FakeSolanaTx) => boolean = () => false
+  /** Called with every request before the cluster answers it, so a test can `advance` the slot between two reads. */
+  onRequest: (request: FakeRpcRequest) => void = () => {}
   readonly fetch: FetchLike
   /** Every request received, in order. */
   readonly requests: FakeRpcRequest[]
@@ -443,14 +442,19 @@ export class FakeSolanaCluster {
   }
 
   #serve(method: string, request: FakeRpcRequest, run: Handler): FakeRpcAnswer | Promise<FakeRpcAnswer> {
+    this.onRequest(request)
     const injected = this.#injected.get(method)?.shift()
     if (injected === "timeout") return never()
-    return injected ?? run(request.params as unknown[])
+    const params = request.params as unknown[]
+    return injected ?? minContextRefusal(params, this.slot) ?? run(params)
   }
 
   #handlers(): Record<string, Handler> {
     return {
       getAccountInfo: (params) => this.#accountInfo(params),
+      getMultipleAccounts: (params) => multipleAccounts(this.#accounts, this.slot, params),
+      getTokenAccountsByOwner: (params) => tokenAccountsByOwner(this.#accounts, this.slot, params),
+      getSlot: () => ({ result: Number(this.slot) }),
       getBalance: ([address]) => inContext(this.slot, Number(this.balanceOf(String(address)))),
       getMinimumBalanceForRentExemption: ([space]) => ({ result: Number(this.rentFor(Number(space))) }),
       getLatestBlockhash: () =>
