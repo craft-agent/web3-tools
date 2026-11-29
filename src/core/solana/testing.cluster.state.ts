@@ -8,8 +8,14 @@ export type FakeExtension = { extension: string; state?: Record<string, unknown>
 
 type Account = { lamports: bigint; owner: string; executable: boolean; space: number }
 
-/** An account that holds no token state: a wallet, a program, a nonce account, a metadata account. */
-export type PlainEntry = Account & { kind: "plain"; data: Uint8Array }
+/** What a node's `jsonParsed` shows of an account of a program it parses: the program's name, the kind of account and its fields. */
+export type FakeParsed = { program: string; type: string; info: Record<string, unknown> }
+
+/**
+ * An account that holds no token state: a wallet, a program, a nonce account, a metadata account. `parsed` is what
+ * `jsonParsed` shows of it (a nonce, a stake or a lookup table); without it the node shows the bytes.
+ */
+export type PlainEntry = Account & { kind: "plain"; data: Uint8Array; parsed?: FakeParsed }
 
 /** A token mint; `owner` is its token program. */
 export type MintEntry = Account & {
@@ -170,6 +176,10 @@ export function accountValue(
     space: entry.space,
   }
   if (entry.kind !== "plain" && encoding === "jsonParsed") return { ...shared, data: parsedData(entry, accounts) }
+  if (entry.kind === "plain" && entry.parsed !== undefined && encoding === "jsonParsed") {
+    const { program, type, info } = entry.parsed
+    return { ...shared, data: { program, parsed: { type, info }, space: entry.space } }
+  }
   const bytes = entry.kind === "plain" ? entry.data : encodeTokenState(entry)
   return { ...shared, data: [base64.encode(bytes), "base64"] }
 }
