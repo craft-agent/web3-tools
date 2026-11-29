@@ -7,11 +7,11 @@ import { readLedger, type LedgerRow } from "../ledger/store"
 import { solanaClient, type RpcDeps } from "../rpc/client"
 import { requireRuntime } from "../runtime"
 import type { ToolContext } from "../tool"
+import { SIGNATURE_BYTES } from "./message"
+import { readTransactionDetail } from "./read.transaction.detail"
+import { detailSchema } from "./read.transaction.schema"
 import { blockHeight, signatureStatus } from "./reads"
 import { transactionUrl } from "./send.lookup"
-
-/** A signature is 64 bytes. */
-const SIGNATURE_BYTES = 64
 
 /** Where a transaction stands: landed and succeeded, landed with an error, possibly still to land, can never land, or unknown. */
 export const TRANSACTION_STATUSES = ["confirmed", "failed", "pending", "expired", "not_found"] as const
@@ -50,12 +50,14 @@ export const transactionSchema = z.object({
   ledger: ledgerPartSchema
     .nullable()
     .describe("What this package's ledger holds of it, when a send or revoke of this package made it; else null."),
+  ...detailSchema.partial().shape,
 })
 
 /** What `transaction` takes: the cluster's key and the signature, both optional until the method needs them. */
 export type TransactionArgs = { chain?: string; signature?: string }
 
-function isSignature(text: string): boolean {
+/** Whether `text` is a signature: base58 of 64 bytes. */
+export function isSignature(text: string): boolean {
   try {
     return base58.decode(text).length === SIGNATURE_BYTES
   } catch {
@@ -86,7 +88,8 @@ function mayStillLand(row: LedgerRow, height: bigint): boolean {
  * `pending` while it is only processed, or unknown to the cluster while a ledger row says its blockhash is still
  * valid, `expired` when the cluster does not know it and the row's last valid height has passed, `not_found` when
  * nothing says more. A signature that is not base58 of 64 bytes, or a call without `chain` and `signature`, is
- * `invalid_argument`.
+ * `invalid_argument`. A transaction that landed (`confirmed` or `failed`) also gets what the cluster recorded of it
+ * (see `readTransactionDetail`); a record that could not be read leaves the status as it is and is named in `not_read`.
  */
 export async function readTransaction(
   args: TransactionArgs,
@@ -117,12 +120,13 @@ export async function readTransaction(
   if (status !== null) {
     const { confirmationStatus } = status
     const landed = confirmationStatus === "confirmed" || confirmationStatus === "finalized"
-    return {
+    const known = {
       ...base,
-      status: !landed ? "pending" : status.err === null ? "confirmed" : "failed",
+      status: !landed ? ("pending" as const) : status.err === null ? ("confirmed" as const) : ("failed" as const),
       slot: String(status.slot),
       confirmation_status: confirmationStatus,
     }
+    return landed ? { ...known, ...(await readTransactionDetail(client, chain, signature, ctx.signal)) } : known
   }
   const unknown = { ...base, slot: null, confirmation_status: null }
   if (row === null || height === null) return { ...unknown, status: "not_found" }

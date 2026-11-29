@@ -214,8 +214,10 @@ tools name it and read from the environment, never from an argument:
 | `ETHERSCAN_API_KEY`      | Adds Etherscan to the verified sources, for contracts Sourcify does not have                                                                                                                           |
 | `COINGECKO_DEMO_API_KEY` | Prices up to 100 tokens at once; without it a call prices at most three tokens and the rest are not read                                                                                               |
 
-Prices: Powered by CoinGecko ([https://www.coingecko.com/en/api](https://www.coingecko.com/en/api)).
-A price is an estimate that carries its source and the time CoinGecko gives.
+Prices, on EVM chains and on Solana: Powered by CoinGecko ([https://www.coingecko.com/en/api](https://www.coingecko.com/en/api)).
+On Solana a token CoinGecko does not price is priced by Jupiter. A price is an
+estimate that carries its source (`CoinGecko` or `Jupiter`) and the time the
+source gives.
 
 #### Sending
 
@@ -242,13 +244,50 @@ A price is an estimate that carries its source and the time CoinGecko gives.
 
 ### Solana (`solana`)
 
-On by default. Lists supported Solana clusters and the provider each would use without a request, says where a transaction stands, sends SOL, SPL tokens and plain NFTs from a labelled wallet, and revokes the delegate of a token account.
+On by default. Reads Solana clusters (blocks, transactions, accounts, portfolios, activity, tokens, delegations, programs, fees, prices and token risk), sends SOL, SPL tokens and plain NFTs from a labelled wallet, and revokes the delegate of a token account.
 
 | Tool                 | What it does                                                                                                                          | Class          |
 | -------------------- | ------------------------------------------------------------------------------------------------------------------------------------- | -------------- |
-| `web3_solana_read`   | `chains`: list clusters and their native coin; `transaction`: a signature's status and slot, and its ledger row                       | read           |
+| `web3_solana_read`   | Read a cluster by `method` (below); never signs or sends                                                                              | read           |
 | `web3_solana_send`   | Send SOL, an SPL token (Token, Token-2022) or a plain NFT to a wallet address under a `max_fee` ceiling in lamports; waits up to 20 s | administrative |
 | `web3_solana_revoke` | Revoke the delegate of the wallet's associated token account for a mint under a `max_fee` ceiling in lamports; waits up to 20 s       | idempotent     |
+
+#### Reading Solana
+
+| Method        | What it answers                                                                                               |
+| ------------- | ------------------------------------------------------------------------------------------------------------- |
+| `chains`      | The clusters, their native coin and the provider each would use, without a request                            |
+| `transaction` | Where a signature stands and its ledger row; once landed, its fee, instructions, balance changes and logs     |
+| `decode`      | What a serialized transaction, a message or one instruction does; no signature is ever returned               |
+| `program`     | A program's loader, who can upgrade it, when it was deployed and the IDL it publishes                         |
+| `block`       | One block's leader, fees, transactions by kind and the programs most called                                   |
+| `address`     | What an address is, its balance and owner, and whether a key can sign for it                                  |
+| `fees`        | Priority fee percentiles, the base fee and what a transfer costs now                                          |
+| `price`       | SOL's or a token's price (CoinGecko, or Jupiter with its liquidity), or candidates for a symbol or a name     |
+| `token`       | What a mint is: program, decimals, supply, authorities, Token-2022 extensions, metadata and price             |
+| `portfolio`   | The SOL, tokens and NFTs of a wallet, priced                                                                  |
+| `activity`    | A page of an address's transactions, newest first                                                             |
+| `delegations` | The delegates a wallet's token accounts approved, and what each may still move                                |
+| `risk`        | What a mint's authorities and extensions let someone do to its holders: findings with evidence, never a score |
+
+Every state value of a read is taken at one slot, which the result names. A list
+is capped and says what it left out, and a lookup that failed is named as not
+read, never reported as an empty answer. `risk` lists findings (severity, area,
+evidence, confidence), who holds each authority (a key, a multisig with its
+threshold, a derived address, a program or nobody), the largest token accounts
+as a lead and what was not read; whether a token can be sold is never read.
+
+`HELIUS_API_KEY`, read from the environment and never from an argument, selects
+Helius as the provider. It adds NFTs to `portfolio` (compressed ones and Core
+assets too), the full history `activity` lists (token account transfers
+included) and a provider that still holds slots the public endpoint pruned.
+Without it calls use the public endpoint, which is rate-limited, and say what
+they covered.
+
+Prices: Powered by CoinGecko ([https://www.coingecko.com/en/api](https://www.coingecko.com/en/api)),
+whose terms require that credit; a token CoinGecko does not price is priced by
+Jupiter, which names the liquidity behind its price. `COINGECKO_DEMO_API_KEY`
+raises CoinGecko's limits; Jupiter is asked without a key.
 
 #### Sending on Solana
 

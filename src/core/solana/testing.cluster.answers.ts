@@ -14,7 +14,19 @@ export const NODE_ERROR_CODES = {
   invalidParams: -32602,
   transactionFailed: -32002,
   signatureFailure: -32003,
+  minContextSlot: -32016,
+  /** `getBlock` of a slot the node's ledger has cleaned up. */
+  blockCleanedUp: -32001,
+  /** `getBlock` of a slot with no block yet. */
+  blockNotAvailable: -32004,
+  /** `getBlock` of a slot that was skipped or is missing. */
+  slotSkipped: -32007,
 } as const
+
+/** The refusal of a request the node cannot answer as asked: a bad parameter, quoted in `message`. */
+export function invalidParams(message: string): FakeRpcAnswer {
+  return { error: { code: NODE_ERROR_CODES.invalidParams, message } }
+}
 
 /** A promise that never settles, for an answer that never comes. */
 export const never = () => new Promise<never>(() => {})
@@ -33,6 +45,29 @@ export function preflightError(message: string, err: unknown): FakeRpcAnswer {
 /** An answer that wraps `value` with the slot it was read at, as most methods do. */
 export function inContext(slot: bigint, value: unknown): FakeRpcAnswer {
   return { result: { context: { apiVersion: "fake", slot: Number(slot) }, value } }
+}
+
+/** What `getSignatureStatuses` answers for `signatures` at `slot`: each one's status, or `null` for one that has not landed. */
+export function signatureStatuses(
+  statuses: ReadonlyMap<string, { slot: bigint; err: unknown }>,
+  slot: bigint,
+  signatures: unknown,
+): FakeRpcAnswer {
+  const list = Array.isArray(signatures) ? signatures : []
+  return inContext(
+    slot,
+    list.map((signature) => {
+      const status = statuses.get(String(signature))
+      if (status === undefined) return null
+      return {
+        slot: Number(status.slot),
+        confirmations: null,
+        err: status.err,
+        status: status.err === null ? { Ok: null } : { Err: status.err },
+        confirmationStatus: "confirmed",
+      }
+    }),
+  )
 }
 
 /** The answer of a `transport` failure: HTTP 500, or none at all. */

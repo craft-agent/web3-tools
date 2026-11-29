@@ -202,6 +202,27 @@ describe("JsonRpcClient JSON-RPC errors", () => {
     }
   })
 
+  test("-32016 on Solana is a node behind the slot asked for, a refusal and not rate_limited; 429 still is", async () => {
+    const behind = { code: -32016, message: "Minimum context slot has not been reached" }
+    const { fetch } = fakeRpc({ m: { error: behind }, limited: { error: { code: 429, message: "slow down" } } })
+    const { solana } = clientsFor(fetch, {})
+
+    const refusal = await rejection(solana.call("m"))
+    expect(refusal).toBeInstanceOf(RpcRefusal)
+    expect((refusal as RpcRefusal).rpc.code).toBe(-32016)
+    expect((refusal as RpcRefusal).code).toBe("upstream_error")
+
+    expect((await toolError(solana.call("limited"))).code).toBe("rate_limited")
+  })
+
+  test("-32016 on an EVM chain stays a rate limit, whatever the message", async () => {
+    const { client } = baseClient({
+      m: { error: { code: -32016, message: "Minimum context slot has not been reached" } },
+    })
+
+    expect((await toolError(client.call("m"))).code).toBe("rate_limited")
+  })
+
   test("-32005 without a rate-limit message is a refusal, as nodes also use it for too many results", async () => {
     const { client } = baseClient({
       eth_getLogs: { error: { code: -32005, message: "query returned more than 10000 results" } },

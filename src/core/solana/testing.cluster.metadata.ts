@@ -14,7 +14,17 @@ export type MetadataInit = {
   symbol?: string
   uri?: string
   sellerFeeBasisPoints?: number
+  /** None by default; the account lists them as given, however many. */
+  creators?: MetadataCreator[]
+  primarySaleHappened?: boolean
+  /** Mutable by default. */
+  isMutable?: boolean
+  /** The collection the account names; none by default. */
+  collection?: { key: string; verified: boolean }
 }
+
+/** One creator of a Metadata account. */
+export type MetadataCreator = { address: string; verified: boolean; share: number }
 
 /** The bytes of a Metadata account: the program allocates them whatever the strings hold. */
 export const METADATA_ACCOUNT_BYTES = 679
@@ -36,11 +46,25 @@ function paddedString(text: string, length: number): Uint8Array {
   return concatBytes(size, padded)
 }
 
+/** A Borsh `Option<Vec<Creator>>`: `None` without creators, else each one's address, verified flag and share. */
+function creatorBytes(creators: readonly MetadataCreator[] | undefined): Uint8Array {
+  if (creators === undefined) return Uint8Array.of(0)
+  const count = new Uint8Array(4)
+  new DataView(count.buffer).setUint32(0, creators.length, true)
+  return concatBytes(
+    Uint8Array.of(1),
+    count,
+    ...creators.map(({ address, verified, share }) =>
+      concatBytes(base58.decode(address), Uint8Array.of(verified ? 1 : 0, share)),
+    ),
+  )
+}
+
 /**
  * A Token Metadata `Metadata` account as the program lays it out (Borsh): the key, update authority, mint, name,
- * symbol and URI padded with NULs, seller fee, no creators, primary sale not happened, mutable, an edition nonce and
- * the token standard, then zeros up to 679 bytes. The fields after the token standard (collection, uses, collection
- * details, programmable config) are not written.
+ * symbol and URI padded with NULs, seller fee, creators (none by default), primary sale (not happened), mutable (yes),
+ * an edition nonce and the token standard, then the collection when there is one, then zeros up to 679 bytes. The
+ * fields after the collection (uses, collection details, programmable config) are not written.
  */
 export function encodeMetadata(init: MetadataInit): Uint8Array {
   const fee = new Uint8Array(2)
@@ -53,10 +77,13 @@ export function encodeMetadata(init: MetadataInit): Uint8Array {
     paddedString(init.symbol ?? "", SYMBOL_BYTES),
     paddedString(init.uri ?? "", URI_BYTES),
     fee,
-    Uint8Array.of(0),
-    Uint8Array.of(0, 1),
+    creatorBytes(init.creators),
+    Uint8Array.of(init.primarySaleHappened ? 1 : 0, init.isMutable === false ? 0 : 1),
     Uint8Array.of(1, EDITION_NONCE),
     init.tokenStandard === null ? Uint8Array.of(0) : Uint8Array.of(1, init.tokenStandard),
+    init.collection === undefined
+      ? new Uint8Array()
+      : concatBytes(Uint8Array.of(1, init.collection.verified ? 1 : 0), base58.decode(init.collection.key)),
   )
   const bytes = new Uint8Array(Math.max(METADATA_ACCOUNT_BYTES, fields.length))
   bytes.set(fields)

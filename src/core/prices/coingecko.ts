@@ -80,6 +80,7 @@ function priceOf(entry: unknown): Price {
     change_24h_pct: typeof change === "number" && Number.isFinite(change) ? percentOf(change) : null,
     market_cap_usd: typeof cap === "number" && Number.isFinite(cap) && cap > 0 ? totalText(cap) : null,
     as_of: isoSeconds(updated),
+    liquidity_usd: null,
     source: PRICE_SOURCE,
   }
 }
@@ -90,24 +91,28 @@ export function failureReason(error: unknown): string {
   return `${error.code}: ${error.message}`
 }
 
+/** Where a lookup keeps its answers and how it reads one reply entry; CoinGecko's by default. */
+export type PriceKind = { cache: TtlCache<Price>; priceOf: (entry: unknown) => Price }
+
 /**
- * The price of each of `keys` (each already lowercase), in order. Cached answers are used; the rest are asked in
- * batches of `size`, one after another, at most `limit` of them (the keys of the batches left are `not_read` with
- * `limitReason`). A batch that fails is `not_read` for its keys and is never cached; after a rate limit the batches
- * left are not asked, since they would be refused too.
+ * The price of each of `keys` (each already in the case the reply is matched by), in order. Cached answers are used;
+ * the rest are asked in batches of `size`, one after another, at most `limit` of them (the keys of the batches left are
+ * `not_read` with `limitReason`). A batch that fails is `not_read` for its keys and is never cached; after a rate limit
+ * the batches left are not asked, since they would be refused too.
  */
-async function lookup(
+export async function lookup(
   keys: readonly string[],
   scope: string,
   plan: { size: number; limit: number; limitReason: string },
   ask: (batch: readonly string[]) => Promise<Record<string, unknown>>,
   deps: PriceDeps,
+  kind: PriceKind = { cache, priceOf },
 ): Promise<Price[]> {
   const { size, limit, limitReason } = plan
   const found = new Map<string, Price>()
   const missing: string[] = []
   for (const key of new Set(keys)) {
-    const cached = cache.get(`${scope}:${key}`, nowOf(deps))
+    const cached = kind.cache.get(`${scope}:${key}`, nowOf(deps))
     if (cached) found.set(key, cached)
     else missing.push(key)
   }
@@ -124,9 +129,9 @@ async function lookup(
     try {
       const body = await ask(batch)
       for (const key of batch) {
-        const price = priceOf(Object.hasOwn(body, key) ? body[key] : undefined)
+        const price = kind.priceOf(Object.hasOwn(body, key) ? body[key] : undefined)
         found.set(key, price)
-        if (price.status !== "not_read") cache.set(`${scope}:${key}`, price, nowOf(deps))
+        if (price.status !== "not_read") kind.cache.set(`${scope}:${key}`, price, nowOf(deps))
       }
     } catch (error) {
       const reason = failureReason(error)
@@ -172,9 +177,16 @@ export async function coinPrices(ids: readonly string[], deps: PriceDeps = {}): 
 }
 
 /**
+ * Whether a platform's contract addresses are told apart by case (Solana's base58 mints are): their case is kept in
+ * the request, in the reply's match and in the coin list, else addresses are lowercase, as EVM's are.
+ */
+export type AddressCase = { caseSensitive?: boolean }
+
+/**
  * The USD price of each contract address on a CoinGecko asset platform, in order, from `/simple/token_price/{platform}`
  * (https://docs.coingecko.com/reference/simple-token-price). Addresses go lowercase in the request and the reply
- * is matched back to them in any case. At most 100 addresses go in one request; without a key 1, and at most
+ * is matched back to them in any case, unless the platform is `caseSensitive`: then they go as given and the reply is
+ * matched exactly. At most 100 addresses go in one request; without a key 1, and at most
  * `KEYLESS_TOKEN_REQUESTS` requests, so the addresses beyond the first three not already cached are `not_read` with
  * `KEYLESS_LIMIT_REASON`. A failure is `not_read`, never "unpriced". Answers are kept for 60 seconds.
  */
@@ -182,13 +194,14 @@ export async function tokenPrices(
   platform: string,
   addresses: readonly string[],
   deps: PriceDeps = {},
+  { caseSensitive = false }: AddressCase = {},
 ): Promise<Price[]> {
   const service = coinGeckoService(deps)
   const keyed = hasCoinGeckoKey(deps)
-  const lower = addresses.map((address) => address.toLowerCase())
+  const keys = caseSensitive ? addresses : addresses.map((address) => address.toLowerCase())
   return lookup(
-    lower,
-    `token:${platform}`,
+    keys,
+    caseSensitive ? `token:${platform}:exact` : `token:${platform}`,
     keyed
       ? { size: TOKENS_PER_REQUEST, limit: Number.POSITIVE_INFINITY, limitReason: "" }
       : { size: TOKENS_PER_REQUEST_KEYLESS, limit: KEYLESS_TOKEN_REQUESTS, limitReason: KEYLESS_LIMIT_REASON },
@@ -200,6 +213,7 @@ export async function tokenPrices(
         include_market_cap: "true",
         include_24hr_change: "true",
       })
+      if (caseSensitive) return body
       return Object.fromEntries(Object.entries(body).map(([address, entry]) => [address.toLowerCase(), entry]))
     },
     deps,

@@ -2,6 +2,7 @@ import type { z } from "zod"
 import { formatAmount } from "../amount"
 import type { EvmChain } from "../chains/evm"
 import { centsText, usdCents } from "../prices/format"
+import { failureNotes } from "../prices/notes"
 import type { Price } from "../prices/schema"
 import type { PriceDeps } from "../prices/coingecko"
 import type { Holding } from "./read.portfolio.holdings"
@@ -46,16 +47,6 @@ function byValue(a: { cents: bigint | null; address: string }, b: { cents: bigin
   if (a.cents !== null && b.cents !== null && a.cents !== b.cents) return a.cents > b.cents ? -1 : 1
   if ((a.cents === null) !== (b.cents === null)) return a.cents === null ? 1 : -1
   return a.address.toLowerCase() < b.address.toLowerCase() ? -1 : 1
-}
-
-function failureNotes(prices: readonly Price[], native: Price): string[] {
-  const counts = new Map<string, number>()
-  for (const price of prices)
-    if (price.status === "not_read") counts.set(price.reason, (counts.get(price.reason) ?? 0) + 1)
-  return [
-    ...(native.status === "not_read" ? [`native price: ${native.reason}`] : []),
-    ...[...counts].map(([reason, count]) => `prices of ${count} tokens: ${reason}`),
-  ]
 }
 
 /**

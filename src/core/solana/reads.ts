@@ -7,7 +7,7 @@ import { isPlainObject } from "../rpc/mask"
 import { SOLANA_ADDRESS_BYTES } from "./address"
 
 /** The commitment every read is made at. */
-const COMMITMENT = { commitment: "confirmed" } as const
+export const COMMITMENT = { commitment: "confirmed" } as const
 
 /** The size of a nonce account: the System program owns it, and SOL sent to it is not spendable. */
 const NONCE_ACCOUNT_BYTES = 80
@@ -19,7 +19,7 @@ const MAX_ERROR_CHARS = 200
 const MAX_LOG_LINES = 6
 
 /** A whole number from 0, as JSON carries it: above 2^53 it is a float and inexact, which no lamport figure read here depends on. */
-const wholeNumber = z.number().refine((value) => Number.isInteger(value) && value >= 0)
+export const wholeNumber = z.number().refine((value) => Number.isInteger(value) && value >= 0)
 
 function isBase58Of32Bytes(text: string): boolean {
   try {
@@ -35,7 +35,8 @@ const parsedDataSchema = z.object({
   space: wholeNumber.optional(),
 })
 
-const accountValueSchema = z.object({
+/** An account as a node answers it, in `getAccountInfo` and in each entry of `getMultipleAccounts`. */
+export const accountValueSchema = z.object({
   lamports: wholeNumber,
   owner: z.string(),
   executable: z.boolean(),
@@ -59,6 +60,9 @@ const simulationSchema = z.object({
     accounts: z.array(simulatedAccountSchema.nullable()).nullish(),
   }),
 })
+
+/** How a node is asked to encode an account's data. */
+export type AccountEncoding = "jsonParsed" | "base64"
 
 /** What the node parsed of an account's data (`jsonParsed`): the program's name, the kind of account and its fields. */
 export type ParsedAccountData = { program: string; type: string; info: Record<string, unknown> }
@@ -117,18 +121,42 @@ export async function readAnswer<T>(
   return parsed.data
 }
 
-function decodeData(client: JsonRpcClient, text: string): Uint8Array {
+function decodeData(client: JsonRpcClient, method: string, text: string): Uint8Array {
   try {
     return base64.decode(text)
   } catch {
-    throw unreadable(client, "getAccountInfo", "account data")
+    throw unreadable(client, method, "account data")
   }
+}
+
+/**
+ * The account a node's `value` (as `method` answered it, in `encoding`) says: its data parsed when the node knows the
+ * owner's layout and as raw bytes when it does not. An answer that is not what `encoding` asked is `upstream_error`.
+ */
+export function accountFromValue(
+  client: JsonRpcClient,
+  method: string,
+  value: z.output<typeof accountValueSchema>,
+  encoding: AccountEncoding,
+): SolanaAccount {
+  const { lamports, owner, executable, data } = value
+  const base = { lamports: BigInt(lamports), owner, executable }
+  if (Array.isArray(data)) {
+    const bytes = decodeData(client, method, data[0])
+    return { ...base, space: value.space ?? bytes.length, data: bytes }
+  }
+  if (encoding === "base64") throw unreadable(client, method, "raw account data")
+  const { program, parsed, space } = data
+  const info = isPlainObject(parsed.info) ? parsed.info : {}
+  const knownSpace = value.space ?? space
+  if (knownSpace === undefined) throw unreadable(client, method, "an account with a size")
+  return { ...base, space: knownSpace, parsed: { program, type: parsed.type, info } }
 }
 
 async function fetchAccount(
   client: JsonRpcClient,
   address: string,
-  encoding: "jsonParsed" | "base64",
+  encoding: AccountEncoding,
 ): Promise<SolanaAccount | null> {
   const schema = z.object({ value: accountValueSchema.nullable() })
   const { value } = await readAnswer(
@@ -138,19 +166,7 @@ async function fetchAccount(
     schema,
     "an account",
   )
-  if (value === null) return null
-  const { lamports, owner, executable, data } = value
-  const base = { lamports: BigInt(lamports), owner, executable }
-  if (Array.isArray(data)) {
-    const bytes = decodeData(client, data[0])
-    return { ...base, space: value.space ?? bytes.length, data: bytes }
-  }
-  if (encoding === "base64") throw unreadable(client, "getAccountInfo", "raw account data")
-  const { program, parsed, space } = data
-  const info = isPlainObject(parsed.info) ? parsed.info : {}
-  const knownSpace = value.space ?? space
-  if (knownSpace === undefined) throw unreadable(client, "getAccountInfo", "an account with a size")
-  return { ...base, space: knownSpace, parsed: { program, type: parsed.type, info } }
+  return value === null ? null : accountFromValue(client, "getAccountInfo", value, encoding)
 }
 
 /**
@@ -237,14 +253,17 @@ export async function signatureStatus(client: JsonRpcClient, signature: string):
   return { slot: BigInt(status.slot), confirmationStatus: status.confirmationStatus ?? null, err: status.err ?? null }
 }
 
+/** The price, in micro-lamports per compute unit, that transactions paid in the block of `slot`. */
+export type PrioritizationFee = { slot: bigint; fee: bigint }
+
 /**
- * The prices, in micro-lamports per compute unit, that recent blocks' transactions paid on the `writableAccounts`,
- * one for each block in the order the node answers; a block that took no priority fee is 0.
+ * The prices that recent blocks' transactions paid on the `writableAccounts` (all of them, when none are given), one
+ * for each block in the order the node answers, with the block's slot; a block that took no priority fee is 0.
  */
-export async function recentPriorityFees(
+export async function recentPrioritizationFees(
   client: JsonRpcClient,
   writableAccounts: readonly string[],
-): Promise<bigint[]> {
+): Promise<PrioritizationFee[]> {
   const schema = z.array(z.object({ slot: wholeNumber, prioritizationFee: wholeNumber }))
   const fees = await readAnswer(
     client,
@@ -253,7 +272,18 @@ export async function recentPriorityFees(
     schema,
     "a list of prioritization fees",
   )
-  return fees.map((fee) => BigInt(fee.prioritizationFee))
+  return fees.map((entry) => ({ slot: BigInt(entry.slot), fee: BigInt(entry.prioritizationFee) }))
+}
+
+/**
+ * The prices, in micro-lamports per compute unit, that recent blocks' transactions paid on the `writableAccounts`,
+ * one for each block in the order the node answers; a block that took no priority fee is 0.
+ */
+export async function recentPriorityFees(
+  client: JsonRpcClient,
+  writableAccounts: readonly string[],
+): Promise<bigint[]> {
+  return (await recentPrioritizationFees(client, writableAccounts)).map(({ fee }) => fee)
 }
 
 function refusalOf(err: unknown, logs: readonly string[]): ToolError {

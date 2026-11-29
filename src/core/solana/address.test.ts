@@ -6,6 +6,7 @@ import { SOLANA_PROGRAMS } from "../chains/solana"
 import { isToolError } from "../errors"
 import {
   associatedTokenAddress,
+  createWithSeed,
   findProgramAddress,
   isOnCurve,
   metadataAddress,
@@ -126,6 +127,21 @@ describe("associatedTokenAddress", () => {
     expect(refusal(() => associatedTokenAddress(USDT_MINT, "mint", SOLANA_PROGRAMS.tokenProgram)).message).toStartWith(
       'The mint "mint"',
     )
+  })
+})
+
+describe("createWithSeed", () => {
+  const ZERO = SOLANA_PROGRAMS.systemProgram
+
+  test("matches the vector of solana-sdk's Address::create_with_seed test", () => {
+    expect(createWithSeed(ZERO, "limber chicken: 4/45", ZERO)).toBe("9h1HyLCW5dZnBVap8C5egQ9Z6pHyjsh5MNy83iPqqRuq")
+  })
+
+  test("refuses a seed over 32 bytes and an owner that ends with the program derived address marker", () => {
+    expect(refusal(() => createWithSeed(ZERO, "x".repeat(33), ZERO)).message).toContain("at most 32 bytes")
+    const marker = new TextEncoder().encode("ProgramDerivedAddress")
+    const owner = base58.encode(Uint8Array.of(...new Uint8Array(11), ...marker))
+    expect(refusal(() => createWithSeed(ZERO, "seed", owner)).message).toContain("marker")
   })
 })
 

@@ -1,5 +1,5 @@
 import { ToolError } from "../errors"
-import type { NativeCoin } from "./evm"
+import type { CoinGeckoRef, NativeCoin } from "./evm"
 
 /** One Solana cluster of the fixed table. */
 export type SolanaChain = {
@@ -17,6 +17,8 @@ export type SolanaChain = {
   readonly rpc: string
   /** Helius's network, as in `https://<network>.helius-rpc.com`. */
   readonly helius: "mainnet" | "devnet"
+  /** CoinGecko's platform and native coin id; absent on a testnet, whose tokens have no price. */
+  readonly coingecko?: CoinGeckoRef
 }
 
 const SOL: NativeCoin = { symbol: "SOL", decimals: 9 }
@@ -32,6 +34,7 @@ export const SOLANA_CHAINS = [
     explorer: "https://explorer.solana.com",
     rpc: "https://api.mainnet-beta.solana.com",
     helius: "mainnet",
+    coingecko: { platform: "solana", coin: "solana" },
   },
   {
     key: "solana-devnet",
@@ -46,7 +49,12 @@ export const SOLANA_CHAINS = [
   },
 ] as const satisfies readonly SolanaChain[]
 
-/** The programs a Solana write names, the same on every cluster; no call supplies one. */
+/**
+ * The programs the Solana tools name, the same on every cluster; no call supplies one. The ids of the runtime's own
+ * programs and loaders are those of `solana-sdk-ids` (anza-xyz/solana-sdk, `sdk-ids/src/lib.rs`), the Memo program's
+ * those of `solana-program/memo` (`interface/src/lib.rs`) and Program Metadata's that of `solana-program/program-metadata`
+ * (`program/src/lib.rs`).
+ */
 export const SOLANA_PROGRAMS = {
   systemProgram: "11111111111111111111111111111111",
   tokenProgram: "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA",
@@ -54,6 +62,21 @@ export const SOLANA_PROGRAMS = {
   associatedTokenProgram: "ATokenGPvbdGVxr1b2hvZbsiqW5xWH25efTNsLJA8knL",
   computeBudgetProgram: "ComputeBudget111111111111111111111111111111",
   tokenMetadataProgram: "metaqbxxUerdq28cj1RbAWkYQm3ybzjb6a8bt518x1s",
+  /** Memo v1, the first of the three Memo programs. */
+  memoV1Program: "Memo1UhkJRfHyvLMcVucJwxXeuD728EqVDDwQDxFMNo",
+  /** Memo v3, the one most memos use. */
+  memoProgram: "MemoSq4gqABAXKb96qnH8TysNcWxMyWCqXgDLGmfcHr",
+  /** Memo v4, the newer pinocchio-based build. */
+  memoV4Program: "Memo4c2pN8afCj432Lb7RMVKi9PbQnnW7ewFFaV3oAH",
+  addressLookupTableProgram: "AddressLookupTab1e1111111111111111111111111",
+  bpfLoaderUpgradeableProgram: "BPFLoaderUpgradeab1e11111111111111111111111",
+  bpfLoader2Program: "BPFLoader2111111111111111111111111111111111",
+  bpfLoader1Program: "BPFLoader1111111111111111111111111111111111",
+  loaderV4Program: "LoaderV411111111111111111111111111111111111",
+  nativeLoaderProgram: "NativeLoader1111111111111111111111111111111",
+  stakeProgram: "Stake11111111111111111111111111111111111111",
+  voteProgram: "Vote111111111111111111111111111111111111111",
+  programMetadataProgram: "ProgM6JCCvbYkfKqJYHePx4xxSUSqJp7rh8Lyv7nk7S",
 } as const
 
 /** The two token programs a transfer may run under: Token and Token-2022. */

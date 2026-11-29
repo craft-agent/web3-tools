@@ -6,6 +6,7 @@ import { FAKE_UPDATED_AT, FakeCoinGecko } from "./testing"
 
 const CREDENTIAL = "cg-demo-0123456789"
 const USDC = "0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48"
+const SOLANA_USDC = "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v"
 
 beforeEach(resetPriceCache)
 
@@ -26,6 +27,7 @@ describe("coinPrices", () => {
         change_24h_pct: -0.24,
         market_cap_usd: "201761088976.66",
         as_of: "2023-11-14T22:13:20Z",
+        liquidity_usd: null,
         source: "CoinGecko",
       },
     ])
@@ -219,5 +221,25 @@ describe("tokenPrices", () => {
     fake.addToken("base", USDC, { usd: 1 }).addToken("arbitrum-one", USDC, { usd: 2 })
     expect((await tokenPrices("base", [USDC], deps))[0]).toMatchObject({ usd: "1" })
     expect((await tokenPrices("arbitrum-one", [USDC], deps))[0]).toMatchObject({ usd: "2" })
+  })
+
+  test("a case-sensitive platform is asked in the addresses' own case and the reply is matched exactly", async () => {
+    const { fake, deps } = setup({ [COINGECKO_KEY_VARIABLE]: CREDENTIAL })
+    fake.addToken("solana", SOLANA_USDC, { usd: 1, updatedAt: FAKE_UPDATED_AT })
+
+    const prices = await tokenPrices("solana", [SOLANA_USDC, SOLANA_USDC.toLowerCase()], deps, { caseSensitive: true })
+
+    expect(prices.map((price) => price.status)).toEqual(["priced", "unpriced"])
+    expect(fake.requests).toHaveLength(1)
+    expect(fake.requests[0]?.path).toBe("/api/v3/simple/token_price/solana")
+    expect(fake.requests[0]?.query.contract_addresses).toBe(`${SOLANA_USDC},${SOLANA_USDC.toLowerCase()}`)
+  })
+
+  test("without the option the same addresses are lowercased, so a case-sensitive platform finds nothing", async () => {
+    const { fake, deps } = setup({ [COINGECKO_KEY_VARIABLE]: CREDENTIAL })
+    fake.addToken("solana", SOLANA_USDC, { usd: 1 })
+
+    expect((await tokenPrices("solana", [SOLANA_USDC], deps))[0]?.status).toBe("unpriced")
+    expect(fake.requests[0]?.query.contract_addresses).toBe(SOLANA_USDC.toLowerCase())
   })
 })

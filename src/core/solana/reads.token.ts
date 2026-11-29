@@ -62,7 +62,7 @@ const tokenAmountSchema = z.object({ amount: amountSchema })
 const tokenAccountInfoSchema = z.object({
   mint: z.string(),
   owner: z.string(),
-  tokenAmount: tokenAmountSchema,
+  tokenAmount: tokenAmountSchema.extend({ decimals: z.number().int().min(0).max(MAX_DECIMALS).optional() }),
   delegate: z.string().nullish(),
   delegatedAmount: tokenAmountSchema.nullish(),
   state: z.enum(["uninitialized", "initialized", "frozen"]),
@@ -82,16 +82,28 @@ function isTokenOwned(account: SolanaAccount): boolean {
  * compressed or Core asset has no mint) and a token account or multisig are `invalid_argument`: "not a token mint".
  */
 export async function mintFacts(client: JsonRpcClient, mint: string): Promise<MintFacts> {
-  const account = await accountOf(client, mint)
+  return mintFactsOf(client, METHOD, mint, await accountOf(client, mint))
+}
+
+/**
+ * The facts of the token mint at `mint`, from `account`, the account there as `method` answered it with its data
+ * parsed (`null` when there is none). The refusals are those of {@link mintFacts}.
+ */
+export function mintFactsOf(
+  client: JsonRpcClient,
+  method: string,
+  mint: string,
+  account: SolanaAccount | null,
+): MintFacts {
   const notAMint = new ToolError(
     "invalid_argument",
     `The address ${mint} on ${client.name} is not a token mint: ${account === null ? "no account is there" : "the account is not a Token or Token-2022 mint"}; ${NO_SPL_MINT}.`,
   )
   if (account === null || !isTokenOwned(account)) throw notAMint
-  if (account.parsed === undefined) throw unreadable(client, METHOD, "a parsed token account")
+  if (account.parsed === undefined) throw unreadable(client, method, "a parsed token account")
   if (account.parsed.type !== "mint") throw notAMint
   const info = mintInfoSchema.safeParse(account.parsed.info)
-  if (!info.success) throw unreadable(client, METHOD, "a token mint")
+  if (!info.success) throw unreadable(client, method, "a token mint")
   if (!info.data.isInitialized) throw notAMint
   const { decimals, supply, freezeAuthority, extensions } = info.data
   return {
@@ -110,18 +122,31 @@ export async function mintFacts(client: JsonRpcClient, mint: string): Promise<Mi
 export async function tokenAccountFacts(client: JsonRpcClient, address: string): Promise<TokenAccountFacts | null> {
   const account = await accountOf(client, address)
   if (account === null) return null
+  return parseTokenAccount(client, METHOD, address, account).facts
+}
+
+/**
+ * The facts of `account`, the account at `address` as `method` answered it, and the decimals the node gave its amount
+ * (`undefined` when it gave none). The refusals are those of {@link tokenAccountFacts}.
+ */
+export function parseTokenAccount(
+  client: JsonRpcClient,
+  method: string,
+  address: string,
+  account: SolanaAccount,
+): { facts: TokenAccountFacts; decimals: number | undefined } {
   const notAnAccount = new ToolError(
     "invalid_argument",
     `The address ${address} on ${client.name} is not an initialized token account.`,
   )
   if (!isTokenOwned(account)) throw notAnAccount
-  if (account.parsed === undefined) throw unreadable(client, METHOD, "a parsed token account")
+  if (account.parsed === undefined) throw unreadable(client, method, "a parsed token account")
   if (account.parsed.type !== "account") throw notAnAccount
   const info = tokenAccountInfoSchema.safeParse(account.parsed.info)
-  if (!info.success) throw unreadable(client, METHOD, "a token account")
+  if (!info.success) throw unreadable(client, method, "a token account")
   const { mint, owner, tokenAmount, delegate, delegatedAmount, state, extensions } = info.data
   if (state === "uninitialized") throw notAnAccount
-  return {
+  const facts = {
     mint,
     owner,
     amount: BigInt(tokenAmount.amount),
@@ -130,6 +155,7 @@ export async function tokenAccountFacts(client: JsonRpcClient, address: string):
     state,
     extensions: toExtensions(extensions),
   }
+  return { facts, decimals: tokenAmount.decimals }
 }
 
 /**

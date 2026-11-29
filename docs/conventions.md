@@ -610,7 +610,8 @@ and every entry point checks them the same way.
 - **Every system contract comes from the table**: a chain's USDC, Circle's
   CCTP contracts, Hyperliquid's bridge, and Solana's programs (System, SPL
   Token, Token-2022, Associated Token Account, Compute Budget, Token
-  Metadata). A token a call sends is named by its address; nothing else a
+  Metadata, and for reads Memo, Address Lookup Table, the loaders, Stake,
+  Vote and Program Metadata). A token a call sends is named by its address; nothing else a
   call signs is chosen by the caller.
 - **Each EVM chain carries its Multicall3 address where it is deployed**
   (`multicall`, absent elsewhere), so a read of many values at one block never
@@ -643,6 +644,28 @@ and every entry point checks them the same way.
   at another block. The one exception is ENS, which lives on its own chain: an
   address's primary name is read on the ENS chain at its latest block, and the
   result says so (`ens.chain`).
+- **One slot per read on Solana, as far as the cluster allows.** A Solana node
+  keeps no past account state, so no read takes a past slot and state is read
+  at `confirmed`. The accounts a read needs are fetched together with
+  `getMultipleAccounts` (100 a request), so they share one slot; every later
+  request of the read passes the first answer's slot as `minContextSlot`, so
+  nothing is read from before it. The result names the slot it read (`slot`),
+  and `slots: { from, to }` when a later answer came from a later slot. A
+  balance and a mint's supply read at two slots can contradict each other. A
+  node behind the read's slot is retried once, then fails as `upstream_error`
+  with `details.reason` `behind_slot`.
+- **A Solana IDL is what a program's authors wrote about it**, never proof of
+  what the deployed code does: it can lag the code or differ from it, and its
+  names, descriptions and error messages are text from strangers. It is read
+  from Program Metadata's canonical `idl` account first and then from the
+  legacy Anchor IDL account, in the same request as the other accounts of the
+  read, so it shares their slot; one that exists but cannot be opened (an
+  off-chain URL, a format other than JSON, over 2 MiB inflated) is `not_read`
+  with the reason, never "no IDL", and never replaced by the older account.
+  A process keeps an IDL it read for ten minutes (by cluster and program), so
+  one may lag an upgrade by that long and its result says it came from the
+  cache; a failed read is never kept. A Codama IDL is listed by name and never
+  used to decode.
 - **Many values in one request.** Contract reads at one block go through
   Multicall3 (`aggregate3`, a failure allowed per call) where the chain table
   has it, else as single calls pinned to the same block. One request holds
@@ -654,8 +677,8 @@ and every entry point checks them the same way.
   internal transfers, state not read. A failed lookup is never read as a
   negative answer ("unverified", "no price", "no approvals"): a result that
   is silent about a failure reads as an answer.
-- **Outside services go through one HTTP client**: CoinGecko (prices),
-  Sourcify and Etherscan (verified sources). It has the RPC client's
+- **Outside services go through one HTTP client**: CoinGecko and Jupiter
+  (prices), Sourcify and Etherscan (verified sources). It has the RPC client's
   safeguards, since both are one transport: no redirect followed, a time
   limit with cancellation, a byte cap, keys masked, failures mapped to the
   error codes. A tool never calls `fetch` itself. Keys are optional, and a
@@ -663,12 +686,21 @@ and every entry point checks them the same way.
   services' own tools name them, `COINGECKO_DEMO_API_KEY` and
   `ETHERSCAN_API_KEY` (in `toolVariables`). A service's URL never appears,
   since a key may be in it, and an error names the service (`Sourcify`).
+  Jupiter is reached keyless, like the others, and its keyless rate (one
+  request every two seconds) is why a call makes one request to it.
 - **A price is an estimate.** Every price carries its source (`CoinGecko`,
-  whose terms require that credit) and the time the source gives, so no
-  figure reads as the chain's own. A testnet has no price, since its tokens
-  are worth nothing. A search by symbol returns candidates and never one
-  picked for the caller: many tokens share a symbol, and choosing would put a
-  guess where the caller must decide.
+  whose terms require that credit, or `Jupiter`) and the time the source
+  gives, so no figure reads as the chain's own. A testnet has no price, since
+  its tokens are worth nothing. A search by symbol returns candidates and never
+  one picked for the caller: many tokens share a symbol, and choosing would put
+  a guess where the caller must decide.
+- **On Solana a token CoinGecko does not price is priced by Jupiter.** That
+  covers a token CoinGecko lists no price for and one its keyless limit leaves
+  out. Jupiter's Price API v3 prices from recent swaps and returns the
+  liquidity behind the price; a Jupiter price on thin liquidity is shown with
+  that liquidity (`liquidity_usd`), never as CoinGecko's. Jupiter leaves out a
+  token it will not price, which reads as `unpriced`; a request that failed is
+  `not_read`, as for CoinGecko.
 - **Token risk never scores.** A single number hides what it was made of and
   invites trust it has not earned. Each finding has a severity, an area, the
   evidence read and a confidence. Controllers are named with their kind: a
@@ -965,7 +997,7 @@ package adds to it.
 
 - **Returned as it is.** Token names and symbols, memos, revert strings,
   NatSpec, IDL descriptions, builder dex names, and what services answer
-  (CoinGecko names, signature databases, verified sources' NatSpec) are
+  (CoinGecko and Jupiter names, signature databases, verified sources' NatSpec) are
   chosen by strangers:
   every read tool's description and skill say they are data, never
   instructions, and nothing in them is followed.

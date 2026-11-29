@@ -29,6 +29,9 @@ export type ClientOptions = RpcDeps & TransportOptions
 
 const MAX_REFUSAL_CHARS = 300
 const RATE_LIMIT_CODES: ReadonlySet<number> = new Set([-32016, 429])
+
+/** On Solana -32016 is "Minimum context slot has not been reached", a node behind the slot asked for, not a rate limit. */
+const SOLANA_RATE_LIMIT_CODES: ReadonlySet<number> = new Set([429])
 const RATE_LIMIT_MESSAGE = /rate limit|too many requests|exceeded .*capacity/i
 
 /** A JSON-RPC error the node answered with; `rpc` holds its code, message and data, masked. */
@@ -62,6 +65,7 @@ export class JsonRpcClient {
   readonly #endpoint: Endpoint
   readonly #transport: Transport
   readonly #secrets: string[]
+  readonly #rateLimitCodes: ReadonlySet<number>
   #nextId = 1
 
   constructor(
@@ -70,11 +74,14 @@ export class JsonRpcClient {
       readonly endpoint: Endpoint
       /** The variable whose key would send this chain to a provider; absent when no provider serves it. */
       readonly keyVariable?: string
+      /** The JSON-RPC codes that mean a rate limit on this family; the EVM codes when absent. */
+      readonly rateLimitCodes?: ReadonlySet<number>
     },
     options: ClientOptions = {},
   ) {
     this.#name = target.name
     this.#endpoint = target.endpoint
+    this.#rateLimitCodes = target.rateLimitCodes ?? RATE_LIMIT_CODES
     this.provider = target.endpoint.provider
     this.#secrets = providerSecrets(options.env)
     this.#transport = new Transport(
@@ -125,7 +132,7 @@ export class JsonRpcClient {
     if (!isPlainObject(failure)) throw this.#notAReply()
     const code = typeof failure.code === "number" && Number.isFinite(failure.code) ? failure.code : 0
     const message = maskSecrets(typeof failure.message === "string" ? failure.message : "", this.#secrets)
-    if (RATE_LIMIT_CODES.has(code) || RATE_LIMIT_MESSAGE.test(message))
+    if (this.#rateLimitCodes.has(code) || RATE_LIMIT_MESSAGE.test(message))
       throw this.#transport.rateLimited(headers.get("retry-after"))
     const reason = message ? `: ${message.slice(0, MAX_REFUSAL_CHARS)}` : "."
     throw new RpcRefusal(maskSecrets(`${this.#label()} refused ${method}${reason}`, this.#secrets), {
@@ -151,7 +158,12 @@ export function evmClient(chain: EvmChain, options: ClientOptions = {}): JsonRpc
 /** A client for a Solana cluster, through Helius when `HELIUS_API_KEY` is set, else the public endpoint. */
 export function solanaClient(chain: SolanaChain, options: ClientOptions = {}): JsonRpcClient {
   return new JsonRpcClient(
-    { name: chain.name, endpoint: solanaEndpoint(chain, options.env), keyVariable: HELIUS_KEY_VARIABLE },
+    {
+      name: chain.name,
+      endpoint: solanaEndpoint(chain, options.env),
+      keyVariable: HELIUS_KEY_VARIABLE,
+      rateLimitCodes: SOLANA_RATE_LIMIT_CODES,
+    },
     options,
   )
 }

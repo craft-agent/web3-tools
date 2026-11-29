@@ -17,10 +17,23 @@ export type OpenRowState =
       held: boolean
     }
 
+function clusterQuery(chain: SolanaChain): string {
+  return chain.cluster === "mainnet-beta" ? "" : `?cluster=${chain.cluster}`
+}
+
 /** The transaction's page on the cluster's block explorer. */
 export function transactionUrl(chain: SolanaChain, signature: string): string {
-  const cluster = chain.cluster === "mainnet-beta" ? "" : `?cluster=${chain.cluster}`
-  return `${chain.explorer}/tx/${signature}${cluster}`
+  return `${chain.explorer}/tx/${signature}${clusterQuery(chain)}`
+}
+
+/** The address's page on the cluster's block explorer. */
+export function addressUrl(chain: SolanaChain, address: string): string {
+  return `${chain.explorer}/address/${address}${clusterQuery(chain)}`
+}
+
+/** The slot's block page on the cluster's block explorer. */
+export function blockUrl(chain: SolanaChain, slot: bigint): string {
+  return `${chain.explorer}/block/${slot}${clusterQuery(chain)}`
 }
 
 function stillWaiting(chain: SolanaChain, { hash, last_valid_height }: LedgerRow, held: boolean): ToolError {
