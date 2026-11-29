@@ -7,6 +7,7 @@ import {
   type FakeHttpRequest,
 } from "../http/testing"
 import type { FetchLike } from "../http/transport"
+import { COINGECKO_HOST, FakeCoinGecko } from "../prices/testing"
 import { parseEvmAddress } from "./address"
 
 const SOURCIFY_HOST = "sourcify.dev"
@@ -18,6 +19,10 @@ export type ServiceFailure = number | "timeout"
 
 function failureAnswer(failure: ServiceFailure): FakeHttpAnswer {
   return failure === "timeout" ? "timeout" : { status: failure }
+}
+
+function contractRoute(chainId: number, address: string): string {
+  return routeKey("GET", SOURCIFY_HOST, `/server/v2/contract/${chainId}/${parseEvmAddress(address)}`)
 }
 
 /** A contract the fake Sourcify holds as verified, in the shape Sourcify's v2 answers it. */
@@ -72,16 +77,13 @@ export class FakeSourcify {
       ...(devdoc === undefined ? {} : { devdoc }),
       ...(deployment === undefined ? {} : { deployment: { transactionIndex: "0", ...deployment } }),
     }
-    this.#routes[routeKey("GET", SOURCIFY_HOST, `/server/v2/contract/${chainId}/${parseEvmAddress(address)}`)] = {
-      json: body,
-    }
+    this.#routes[contractRoute(chainId, address)] = { json: body }
     return this
   }
 
   /** Makes a lookup of the contract at `address` fail as `failure` says, whether it is verified or not. */
   fail(chainId: number, address: string, failure: ServiceFailure): this {
-    this.#routes[routeKey("GET", SOURCIFY_HOST, `/server/v2/contract/${chainId}/${parseEvmAddress(address)}`)] =
-      failureAnswer(failure)
+    this.#routes[contractRoute(chainId, address)] = failureAnswer(failure)
     return this
   }
 }
@@ -191,11 +193,12 @@ export class FakeSignatureDatabase {
   }
 }
 
-/** The three services, as one `fetch` in front of a fake chain's. */
+/** The four services, as one `fetch` in front of a fake chain's. */
 export class FakeServices {
   readonly sourcify = new FakeSourcify()
   readonly etherscan = new FakeEtherscan()
   readonly signatures = new FakeSignatureDatabase()
+  readonly coingecko = new FakeCoinGecko()
 
   /** A `fetch` that sends each service's host to its fake and everything else to `chain`. */
   fetch(chain: FetchLike): FetchLike {
@@ -204,6 +207,7 @@ export class FakeServices {
         [SOURCIFY_HOST]: this.sourcify.fetch,
         [ETHERSCAN_HOST]: this.etherscan.fetch,
         [SIGNATURES_HOST]: this.signatures.fetch,
+        [COINGECKO_HOST]: this.coingecko.fetch,
       },
       chain,
     )

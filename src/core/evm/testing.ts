@@ -21,6 +21,7 @@ import {
   newErc1155,
   newErc20,
   newErc721,
+  newPermit2,
   runContractCall,
   type CallOutcome,
   type Erc1155Init,
@@ -30,14 +31,20 @@ import {
   type FakeErc1155,
   type FakeErc20,
   type FakeErc721,
+  type FakePermit2,
+  type Permit2Init,
 } from "./testing.contracts"
 import { feeHistoryAnswer, FakeBlockStore, type FakeBlockFields, type FakeFeeHistory } from "./testing.blocks"
+import { FakeAlchemy } from "./testing.alchemy"
+import { answerLogs, type DirectLog, type FakeLogRefusal } from "./testing.logs"
 import {
   addedReceipt,
+  addedTxHashOf,
   PLAIN_TRANSFER_GAS,
   receiptObject,
   transactionObject,
   ZERO_ADDRESS,
+  type FakeLog,
   type FakeReceipt,
   type FakeTx,
   type FakeTxInit,
@@ -51,6 +58,8 @@ import { blockNumberOf, stateBlocksOf, stateRefusal, storageKey, type FakeBlocks
 export * from "./testing.contracts"
 export type { FakeLineaEstimate, FakeOracle, SendFailure } from "./testing.answers"
 export type { FakeBlockFields, FakeFeeHistory } from "./testing.blocks"
+export type { FakeAlchemyFailure, FakeAlchemyToken, FakeAlchemyTransfer } from "./testing.alchemy"
+export type { FakeLogRefusal } from "./testing.logs"
 export type { FakeAuthorization, FakeLog, FakeReceipt, FakeTx, FakeTxInit } from "./testing.shapes"
 
 /** The settings of a fake chain; each is also a field a test may change later. */
@@ -72,6 +81,8 @@ export type FakeEvmOptions = Partial<
     | "finalizedLag"
     | "hasMulticall"
     | "feeHistory"
+    | "maxLogRange"
+    | "logRefusal"
   >
 >
 
@@ -101,8 +112,11 @@ const CONTRACT_CODE = "0x6080604052"
  * Universal Resolver, which every fake chain holds), `addTransaction` (a transaction mined into a block with the
  * receipt a test describes, whatever the chain would have done with it) and `setBlock`. Control: `mine`,
  * `failSend`, `inject`, `autoMineAfterPolls`, `estimateRevert`, `revertWhen`, `historyFrom`, `safeLag`,
- * `finalizedLag`, `hasMulticall`, `feeHistory`. Assertions: `requests`, `requestsOf`, `stateBlocks`, `pending`,
- * `receiptOf`, `balanceOf`, `nonceOf`, `contractAt`.
+ * `finalizedLag`, `hasMulticall`, `feeHistory`. Logs: `eth_getLogs` answers over the logs of added transactions and
+ * those `addLog` puts in a block, refuses a range wider than `maxLogRange` as `logRefusal` says, and fails as
+ * `failLogs` says; `alchemy` holds the token and transfer indexes, answered only where the chain has an Alchemy
+ * network. Assertions: `requests`, `requestsOf`, `stateBlocks`, `pending`, `receiptOf`, `balanceOf`, `nonceOf`,
+ * `contractAt`.
  */
 export class FakeEvmChain {
   readonly chain: EvmChain
@@ -135,6 +149,12 @@ export class FakeEvmChain {
   feeHistory: FakeFeeHistory | "unsupported" | undefined
   /** A mined transaction for which this says true reverts: the fee is charged and nothing else happens. */
   revertWhen: (tx: FakeTx) => boolean = () => false
+  /** The most blocks one `eth_getLogs` request may span; a wider one is refused as `logRefusal` says. Unset, no limit. */
+  maxLogRange: bigint | undefined
+  /** How a range above `maxLogRange` is refused: too many results (-32005), too large a block range, or HTTP 413. */
+  logRefusal: FakeLogRefusal = "results"
+  /** The token and transfer indexes `alchemy_getTokenBalances` and `alchemy_getAssetTransfers` answer from. */
+  readonly alchemy = new FakeAlchemy()
   readonly fetch: FetchLike
   /** Every request received, in order. */
   readonly requests: FakeRpcRequest[]
@@ -148,6 +168,9 @@ export class FakeEvmChain {
   readonly #blocks = new FakeBlockStore()
   readonly #sendFailures: SendFailure[] = []
   readonly #injected = new Map<string, (FakeRpcAnswer | "timeout")[]>()
+  readonly #directLogs: DirectLog[] = []
+  #logFailure: { after: number; answer: FakeRpcAnswer } | undefined
+  #logRequests = 0
   #polls = 0
   #added = 0
 
@@ -217,6 +240,13 @@ export class FakeEvmChain {
     return token
   }
 
+  /** Puts Permit2 at `address` (the chain table's by default) with the allowances `init` lists; returns it. */
+  addPermit2(init?: Permit2Init, address: string = this.chain.permit2 ?? ""): FakePermit2 {
+    const permit2 = newPermit2(init)
+    this.addContract(address, permit2)
+    return permit2
+  }
+
   /** Puts an ERC-721 contract at `address`; returns it. */
   addErc721(address: string, init?: Erc721Init): FakeErc721 {
     const nft = newErc721(init)
@@ -277,6 +307,18 @@ export class FakeEvmChain {
     })
     this.#blocks.put(receipt)
     return receipt
+  }
+
+  /** Puts `log` in block `number` as a log of the transaction `hash` (a made-up one by default), after the logs of its receipts. */
+  addLog(number: bigint | number, log: FakeLog, hash?: string): this {
+    this.#directLogs.push({ block: BigInt(number), log, hash: hash ?? addedTxHashOf(-1 - this.#directLogs.length) })
+    return this
+  }
+
+  /** Makes every `eth_getLogs` request after the first `after` ones answer `answer`, a node error by default. */
+  failLogs(answer: FakeRpcAnswer = nodeError("internal error"), after = 0): this {
+    this.#logFailure = { after, answer }
+    return this
   }
 
   /** Sets what block `number` reports besides its transactions: its fee recipient, base fee, gas, withdrawals and blob gas. */
@@ -534,7 +576,16 @@ export class FakeEvmChain {
       eth_getTransactionReceipt: ([hash]) => this.#receipt(hash),
       eth_getTransactionByHash: ([hash]) => this.#transactionByHash(hash),
       linea_estimateGas: () => lineaAnswer(this.linea),
+      eth_getLogs: (params) => this.#logs(params),
+      ...(this.chain.alchemy === undefined ? {} : this.alchemy.handlers()),
     }
+  }
+
+  #logs(params: unknown[]): FakeRpcAnswer {
+    this.#logRequests += 1
+    if (this.#logFailure && this.#logRequests > this.#logFailure.after) return this.#logFailure.answer
+    const limits = { head: this.blockNumber, maxRange: this.maxLogRange, refusal: this.logRefusal }
+    return answerLogs(params, this.#blocks.receipts(), this.#directLogs, limits)
   }
 
   #tip(): bigint {

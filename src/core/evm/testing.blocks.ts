@@ -45,6 +45,13 @@ export class FakeBlockStore {
     return this.#receipts.get(hash.toLowerCase())
   }
 
+  /** Every mined transaction's receipt, by block and then by its place in the block. */
+  receipts(): FakeReceipt[] {
+    return [...this.#receipts.values()].sort((a, b) =>
+      a.blockNumber === b.blockNumber ? a.index - b.index : a.blockNumber < b.blockNumber ? -1 : 1,
+    )
+  }
+
   /** How many transactions block `number` holds. */
   countIn(number: bigint): number {
     return this.#hashes.get(number)?.length ?? 0
