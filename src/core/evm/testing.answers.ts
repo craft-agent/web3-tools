@@ -49,6 +49,19 @@ export function outcomeAnswer(outcome: CallOutcome): FakeRpcAnswer {
   return "revert" in outcome ? revertAnswer(outcome.revert, outcome.data) : { result: outcome.returns }
 }
 
+/** The answer of `linea_estimateGas` for `estimate`; method not found when a test set none. */
+export function lineaAnswer(estimate: FakeLineaEstimate | undefined): FakeRpcAnswer {
+  if (!estimate) return methodNotFound
+  const { gasLimit, baseFeePerGas, priorityFeePerGas } = estimate
+  return {
+    result: {
+      gasLimit: quantityHex(gasLimit),
+      baseFeePerGas: quantityHex(baseFeePerGas),
+      priorityFeePerGas: quantityHex(priorityFeePerGas),
+    },
+  }
+}
+
 /** What an oracle function configured as `value` returns. */
 export function oracleOutcome(value: bigint | "revert"): CallOutcome {
   return value === "revert" ? { revert: "" } : { returns: `0x${word(value)}` }

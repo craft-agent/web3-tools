@@ -19,5 +19,10 @@ export const PROJECT = {
     Record<string, OptionSpec>
   >,
   /** The environment variables the tools read besides the settings, which Codex forwards to the server after them. */
-  toolVariables: ["ALCHEMY_API_KEY", "HELIUS_API_KEY"] as readonly string[],
+  toolVariables: [
+    "ALCHEMY_API_KEY",
+    "HELIUS_API_KEY",
+    "ETHERSCAN_API_KEY",
+    "COINGECKO_DEMO_API_KEY",
+  ] as readonly string[],
 } as const

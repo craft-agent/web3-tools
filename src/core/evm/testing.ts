@@ -1,13 +1,12 @@
-import { Transaction } from "micro-eth-signer"
-import { ENS_UNIVERSAL_RESOLVER_ADDRESS, evmChain, FEE_ORACLES, type EvmChain } from "../chains/evm"
+import { evmChain, type EvmChain } from "../chains/evm"
 import { evmClient, type ClientOptions, type FetchLike, type JsonRpcClient } from "../rpc/client"
 import { fakeRpc, type FakeRpcAnswer, type FakeRpcRequest } from "../rpc/testing"
-import { quantityHex } from "./abi"
+import { word } from "./abi"
 import {
   never,
+  lineaAnswer,
   methodNotFound,
   nodeError,
-  oracleOutcome,
   outcomeAnswer,
   quantity,
   revertAnswer,
@@ -22,8 +21,8 @@ import {
   newErc1155,
   newErc20,
   newErc721,
+  newPermit2,
   runContractCall,
-  selectorOf,
   type CallOutcome,
   type Erc1155Init,
   type Erc20Init,
@@ -32,14 +31,36 @@ import {
   type FakeErc1155,
   type FakeErc20,
   type FakeErc721,
+  type FakePermit2,
+  type Permit2Init,
 } from "./testing.contracts"
-import { blockHashOf, receiptObject, transactionObject, type FakeReceipt, type FakeTx } from "./testing.shapes"
+import { feeHistoryAnswer, FakeBlockStore, type FakeBlockFields, type FakeFeeHistory } from "./testing.blocks"
+import { FakeAlchemy } from "./testing.alchemy"
+import { answerLogs, type DirectLog, type FakeLogRefusal } from "./testing.logs"
+import {
+  addedReceipt,
+  addedTxHashOf,
+  PLAIN_TRANSFER_GAS,
+  receiptObject,
+  transactionObject,
+  ZERO_ADDRESS,
+  type FakeLog,
+  type FakeReceipt,
+  type FakeTx,
+  type FakeTxInit,
+} from "./testing.shapes"
 
-import { ensOutcome, type FakeEnsEntry } from "./testing.ens"
+import { callOutcome, type CallEnv } from "./testing.call"
+import { primaryKey, type FakeEnsEntry, type FakePrimaryEntry } from "./testing.ens"
+import { decodeRawTransaction, isBump } from "./testing.raw"
+import { blockNumberOf, stateBlocksOf, stateRefusal, storageKey, type FakeBlocks } from "./testing.state"
 
 export * from "./testing.contracts"
 export type { FakeLineaEstimate, FakeOracle, SendFailure } from "./testing.answers"
-export type { FakeReceipt, FakeTx } from "./testing.shapes"
+export type { FakeBlockFields, FakeFeeHistory } from "./testing.blocks"
+export type { FakeAlchemyFailure, FakeAlchemyToken, FakeAlchemyTransfer } from "./testing.alchemy"
+export type { FakeLogRefusal } from "./testing.logs"
+export type { FakeAuthorization, FakeLog, FakeReceipt, FakeTx, FakeTxInit } from "./testing.shapes"
 
 /** The settings of a fake chain; each is also a field a test may change later. */
 export type FakeEvmOptions = Partial<
@@ -55,6 +76,13 @@ export type FakeEvmOptions = Partial<
     | "oracle"
     | "linea"
     | "autoMineAfterPolls"
+    | "historyFrom"
+    | "safeLag"
+    | "finalizedLag"
+    | "hasMulticall"
+    | "feeHistory"
+    | "maxLogRange"
+    | "logRefusal"
   >
 >
 
@@ -64,31 +92,31 @@ type Handler = (params: unknown[]) => FakeRpcAnswer | Promise<FakeRpcAnswer>
 
 type CallObject = { from?: string; to?: string; data?: string; input?: string; value?: string }
 
-const ZERO_ADDRESS = `0x${"0".repeat(40)}`
 const GWEI = 10n ** 9n
-const PLAIN_TRANSFER_GAS = 21_000n
-const BLOCK_GAS_LIMIT = 30_000_000n
-const SECONDS_PER_BLOCK = 12n
-/** A replacement must raise both fees to this many percent of the old ones. */
-const REPLACEMENT_PERCENT = 110n
-
-const SELECTORS = {
-  getL1Fee: selectorOf("getL1Fee(bytes)"),
-  getOperatorFee: selectorOf("getOperatorFee(uint256)"),
-  tokenRatio: selectorOf("tokenRatio()"),
-}
+const DEFAULT_PRIORITY_FEE = GWEI / 10n
+/** The code the fake reports for an address that holds a contract. */
+const CONTRACT_CODE = "0x6080604052"
 
 /**
  * A stateful stand-in for an EVM node, for tests: it answers JSON-RPC like one through `fetch` (a client made by
  * `client()` reads it), keeps accounts, contracts and a mempool, and mines on request. Deterministic: no clock, no
- * randomness. Test-only; nothing but tests imports it. It is a model, not a node: it knows the latest block (a
- * call's block argument is ignored, but for the pending nonce and `eth_getBlockByNumber`), does not charge an L1
- * data fee when it mines, and runs the fixed calls of `calls.ts` and the reads of `reads.ts` only.
+ * randomness. Test-only; nothing but tests imports it. It is a model, not a node: it keeps the current state only,
+ * with no snapshot per block, so a state read answers the same at any block it accepts (a block above the head is
+ * refused as a node does, one below `historyFrom` as a pruned node does, and the block argument is otherwise
+ * ignored but for the pending nonce and the blocks themselves). It does not charge an L1 data fee when it
+ * mines, and runs the fixed calls of `calls.ts` and the reads of `reads.ts` only. Every chain holds Multicall3
+ * at its table address, unless `hasMulticall` is off.
  *
- * Setup: `setBalance`, `setNonce`, `addContract`, `addErc20`, `addErc721`, `addErc1155`, `addEnsName`,
- * `addOffchainEnsName` (ENS's Universal Resolver, which every fake chain holds). Control: `mine`,
- * `failSend`, `inject`, `autoMineAfterPolls`, `estimateRevert`, `revertWhen`. Assertions: `requests`,
- * `requestsOf`, `pending`, `receiptOf`, `balanceOf`, `nonceOf`, `contractAt`.
+ * Setup: `setBalance`, `setNonce`, `setStorage`, `setCode`, `addContract`, `addErc20`, `addErc721`, `addErc1155`,
+ * `addEnsName`, `addOffchainEnsName`, `addPrimaryName`, `addOffchainPrimaryName`, `addUnverifiedPrimaryName` (ENS's
+ * Universal Resolver, which every fake chain holds), `addTransaction` (a transaction mined into a block with the
+ * receipt a test describes, whatever the chain would have done with it) and `setBlock`. Control: `mine`,
+ * `failSend`, `inject`, `autoMineAfterPolls`, `estimateRevert`, `revertWhen`, `historyFrom`, `safeLag`,
+ * `finalizedLag`, `hasMulticall`, `feeHistory`. Logs: `eth_getLogs` answers over the logs of added transactions and
+ * those `addLog` puts in a block, refuses a range wider than `maxLogRange` as `logRefusal` says, and fails as
+ * `failLogs` says; `alchemy` holds the token and transfer indexes, answered only where the chain has an Alchemy
+ * network. Assertions: `requests`, `requestsOf`, `stateBlocks`, `pending`, `receiptOf`, `balanceOf`, `nonceOf`,
+ * `contractAt`.
  */
 export class FakeEvmChain {
   readonly chain: EvmChain
@@ -97,7 +125,7 @@ export class FakeEvmChain {
   /** The latest block's base fee per gas; `undefined` for a chain without one (its blocks carry no `baseFeePerGas`). */
   baseFee: bigint | undefined = GWEI
   /** What `eth_maxPriorityFeePerGas` answers; `"unsupported"` makes the method not found. */
-  priorityFee: bigint | "unsupported" = GWEI / 10n
+  priorityFee: bigint | "unsupported" = DEFAULT_PRIORITY_FEE
   /** What `eth_gasPrice` answers; by default the base fee and the priority fee. */
   gasPrice: bigint | undefined
   /** The gas of a call to a contract, or with data: what `eth_estimateGas` answers and a mined call uses. */
@@ -109,20 +137,42 @@ export class FakeEvmChain {
   linea: FakeLineaEstimate | undefined
   /** When set, every Nth `eth_getTransactionReceipt` request mines a block before it is answered. */
   autoMineAfterPolls: number | undefined
+  /** When set, a state read at a block below it fails as a pruned node's does: `-32000 missing trie node`. */
+  historyFrom: number | undefined
+  /** How many blocks `safe` trails the latest block. */
+  safeLag = 32
+  /** How many blocks `finalized` trails the latest block. */
+  finalizedLag = 64
+  /** Whether the chain's Multicall3 has code; off, a call to it answers nothing, as before its deployment. */
+  hasMulticall = true
+  /** What `eth_feeHistory` answers; `"unsupported"` makes the method not found; by default, 20 blocks at the base fee. */
+  feeHistory: FakeFeeHistory | "unsupported" | undefined
   /** A mined transaction for which this says true reverts: the fee is charged and nothing else happens. */
   revertWhen: (tx: FakeTx) => boolean = () => false
+  /** The most blocks one `eth_getLogs` request may span; a wider one is refused as `logRefusal` says. Unset, no limit. */
+  maxLogRange: bigint | undefined
+  /** How a range above `maxLogRange` is refused: too many results (-32005), too large a block range, or HTTP 413. */
+  logRefusal: FakeLogRefusal = "results"
+  /** The token and transfer indexes `alchemy_getTokenBalances` and `alchemy_getAssetTransfers` answer from. */
+  readonly alchemy = new FakeAlchemy()
   readonly fetch: FetchLike
   /** Every request received, in order. */
   readonly requests: FakeRpcRequest[]
   readonly #accounts = new Map<string, Account>()
   readonly #contracts = new Map<string, FakeContract>()
   readonly #ens = new Map<string, FakeEnsEntry>()
+  readonly #primaries = new Map<string, FakePrimaryEntry>()
+  readonly #storage = new Map<string, string>()
+  readonly #code = new Map<string, string>()
   readonly #pool: FakeTx[] = []
-  readonly #mined = new Map<string, FakeReceipt>()
-  readonly #blocks = new Map<bigint, string[]>()
+  readonly #blocks = new FakeBlockStore()
   readonly #sendFailures: SendFailure[] = []
   readonly #injected = new Map<string, (FakeRpcAnswer | "timeout")[]>()
+  readonly #directLogs: DirectLog[] = []
+  #logFailure: { after: number; answer: FakeRpcAnswer } | undefined
+  #logRequests = 0
   #polls = 0
+  #added = 0
 
   /** A fake of the chain `chain` names by key; `options` replace the defaults (the table's chain id, block 100, a base fee of 1 gwei). */
   constructor(chain: string, options: FakeEvmOptions = {}) {
@@ -155,6 +205,18 @@ export class FakeEvmChain {
     return this
   }
 
+  /** Sets the word at storage `slot` of `address`; a slot and a value are numbers or `0x` hex, and an unset one reads as 0. */
+  setStorage(address: string, slot: bigint | string, value: bigint | string): this {
+    this.#storage.set(storageKey(address, BigInt(slot)), `0x${word(BigInt(value))}`)
+    return this
+  }
+
+  /** Sets the code `eth_getCode` answers for `address` (`0x` hex), whatever else the fake holds there: a minimal proxy, an EIP-7702 delegation. */
+  setCode(address: string, code: string): this {
+    this.#code.set(addressKey(address), code.toLowerCase())
+    return this
+  }
+
   /** The balance of `address`, in wei. */
   balanceOf(address: string): bigint {
     return this.#account(address).balance
@@ -176,6 +238,13 @@ export class FakeEvmChain {
     const token = newErc20(init)
     this.addContract(address, token)
     return token
+  }
+
+  /** Puts Permit2 at `address` (the chain table's by default) with the allowances `init` lists; returns it. */
+  addPermit2(init?: Permit2Init, address: string = this.chain.permit2 ?? ""): FakePermit2 {
+    const permit2 = newPermit2(init)
+    this.addContract(address, permit2)
+    return permit2
   }
 
   /** Puts an ERC-721 contract at `address`; returns it. */
@@ -204,6 +273,60 @@ export class FakeEvmChain {
     return this
   }
 
+  /** Makes the Universal Resolver answer `name` as the primary name of `address` for `coinType` (60, or `0x80000000 | chainId`); `""` is an address with a reverse record and no name. */
+  addPrimaryName(address: string, coinType: bigint | number, name: string): this {
+    this.#primaries.set(primaryKey(address, coinType), { name })
+    return this
+  }
+
+  /** Makes the primary name of `address` for `coinType` one whose resolver needs an off-chain lookup: the Universal Resolver reverts with `OffchainLookup`. */
+  addOffchainPrimaryName(address: string, coinType: bigint | number): this {
+    this.#primaries.set(primaryKey(address, coinType), "offchain")
+    return this
+  }
+
+  /** Makes `name` the primary name `address` set for `coinType`, though it does not resolve back to it: the Universal Resolver reverts with `ReverseAddressMismatch`. */
+  addUnverifiedPrimaryName(address: string, coinType: bigint | number, name: string): this {
+    this.#primaries.set(primaryKey(address, coinType), { unverified: name })
+    return this
+  }
+
+  /**
+   * Mines the transaction `init` describes into its block (the latest by default) as it is told: its receipt, logs
+   * and fee are exactly what the test gives, and no balance, nonce or contract changes. Returns the receipt.
+   */
+  addTransaction(init: FakeTxInit): FakeReceipt {
+    const blockNumber = init.block ?? this.blockNumber
+    if (blockNumber > this.blockNumber) throw new Error(`Block ${blockNumber} is above the head ${this.blockNumber}.`)
+    const receipt = addedReceipt(init, {
+      blockNumber,
+      index: this.#blocks.countIn(blockNumber),
+      serial: this.#added++,
+      price: (this.baseFee ?? 0n) + this.#tip(),
+      tip: this.#tip(),
+    })
+    this.#blocks.put(receipt)
+    return receipt
+  }
+
+  /** Puts `log` in block `number` as a log of the transaction `hash` (a made-up one by default), after the logs of its receipts. */
+  addLog(number: bigint | number, log: FakeLog, hash?: string): this {
+    this.#directLogs.push({ block: BigInt(number), log, hash: hash ?? addedTxHashOf(-1 - this.#directLogs.length) })
+    return this
+  }
+
+  /** Makes every `eth_getLogs` request after the first `after` ones answer `answer`, a node error by default. */
+  failLogs(answer: FakeRpcAnswer = nodeError("internal error"), after = 0): this {
+    this.#logFailure = { after, answer }
+    return this
+  }
+
+  /** Sets what block `number` reports besides its transactions: its fee recipient, base fee, gas, withdrawals and blob gas. */
+  setBlock(number: bigint | number, fields: FakeBlockFields): this {
+    this.#blocks.setFields(BigInt(number), fields)
+    return this
+  }
+
   /** The contract at `address`, if any. */
   contractAt(address: string): FakeContract | undefined {
     return this.#contracts.get(addressKey(address))
@@ -216,12 +339,17 @@ export class FakeEvmChain {
 
   /** The receipt of a mined transaction. */
   receiptOf(hash: string): FakeReceipt | undefined {
-    return this.#mined.get(hash.toLowerCase())
+    return this.#blocks.receiptOf(hash)
   }
 
   /** The params of every request of `method`, in order. */
   requestsOf(method: string): unknown[][] {
     return this.requests.filter((request) => request.method === method).map((request) => request.params as unknown[])
+  }
+
+  /** The block argument of every state request received (balance, code, call, nonce and storage), in order, as sent. */
+  stateBlocks(): unknown[] {
+    return stateBlocksOf(this.requests)
   }
 
   /** Queues failures for the next `eth_sendRawTransaction` calls, one each, in order. */
@@ -251,10 +379,6 @@ export class FakeEvmChain {
       const [tx] = this.#pool.splice(index, 1)
       receipts.push(this.#execute(tx, receipts.length))
     }
-    this.#blocks.set(
-      this.blockNumber,
-      receipts.map((receipt) => receipt.tx.hash),
-    )
     return receipts
   }
 
@@ -299,7 +423,7 @@ export class FakeEvmChain {
       if (outcome && "effect" in outcome) outcome.effect?.()
     }
     const receipt: FakeReceipt = { tx, blockNumber: this.blockNumber, index, status, gasUsed, effectiveGasPrice }
-    this.#mined.set(tx.hash, receipt)
+    this.#blocks.put(receipt)
     return receipt
   }
 
@@ -308,28 +432,10 @@ export class FakeEvmChain {
     return capped < tx.maxFeePerGas ? capped : tx.maxFeePerGas
   }
 
-  #decode(raw: unknown): FakeTx | FakeRpcAnswer {
-    let decoded
-    let from
-    try {
-      decoded = Transaction.fromHex(String(raw))
-      from = decoded.recoverSender().address
-    } catch {
-      return nodeError("invalid transaction")
-    }
-    const fields = decoded.raw
-    if (decoded.type !== "eip1559" || !("maxFeePerGas" in fields) || fields.to === undefined) {
-      return nodeError("transaction type not supported")
-    }
-    if (Number(fields.chainId) !== this.chainId) {
-      return nodeError(`invalid sender: invalid chain id for signer, have ${fields.chainId} want ${this.chainId}`)
-    }
-    const { nonce, to, value, data, gasLimit, maxFeePerGas, maxPriorityFeePerGas } = fields
-    return { hash: decoded.hash, from, nonce, to, value, data, gasLimit, maxFeePerGas, maxPriorityFeePerGas }
-  }
-
   #refuse(tx: FakeTx): FakeRpcAnswer | undefined {
-    if (this.#mined.has(tx.hash) || this.#pool.some((held) => held.hash === tx.hash)) return nodeError("already known")
+    if (this.#blocks.receiptOf(tx.hash) || this.#pool.some((held) => held.hash === tx.hash)) {
+      return nodeError("already known")
+    }
     if (tx.gasLimit < PLAIN_TRANSFER_GAS) return nodeError("intrinsic gas too low")
     const confirmed = this.#account(tx.from).nonce
     if (tx.nonce < confirmed) return nodeError(`nonce too low: next nonce ${confirmed}, tx nonce ${tx.nonce}`)
@@ -347,7 +453,7 @@ export class FakeEvmChain {
 
   /** Checks a raw transaction as a node does and, when `store` is true, puts it in the mempool (in place of the one it replaces). */
   #admit(raw: unknown, store: boolean): FakeRpcAnswer {
-    const tx = this.#decode(raw)
+    const tx = decodeRawTransaction(raw, this.chainId)
     if (!("hash" in tx)) return tx
     const refusal = this.#refuse(tx)
     if (refusal) return refusal
@@ -372,28 +478,32 @@ export class FakeEvmChain {
     return injected ?? run(request.params as unknown[])
   }
 
-  #oracleCall(to: string, data: string): CallOutcome | undefined {
-    const key = addressKey(to)
-    const isOp = key === addressKey(FEE_ORACLES.op)
-    if (!isOp && key !== addressKey(FEE_ORACLES.scroll)) return undefined
-    const selector = data.slice(2, 10).toLowerCase()
-    if (selector === SELECTORS.getL1Fee) return oracleOutcome(this.oracle.l1Fee)
-    if (isOp && selector === SELECTORS.getOperatorFee) return oracleOutcome(this.oracle.operatorFee)
-    if (isOp && selector === SELECTORS.tokenRatio) return oracleOutcome(this.oracle.tokenRatio)
-    return { revert: "" }
-  }
-
-  #ensCall(to: string, data: string): CallOutcome | undefined {
-    return addressKey(to) === addressKey(ENS_UNIVERSAL_RESOLVER_ADDRESS) ? ensOutcome(this.#ens, data) : undefined
+  #callEnv(): CallEnv {
+    return {
+      contracts: this.#contracts,
+      ens: { names: this.#ens, primaries: this.#primaries },
+      oracle: this.oracle,
+      multicall: this.hasMulticall ? this.chain.multicall : undefined,
+      balanceOf: (address) => this.balanceOf(address),
+    }
   }
 
   #call(from: string, to: string, data: string): CallOutcome {
-    const contract = this.#contracts.get(addressKey(to))
-    return (
-      this.#oracleCall(to, data) ??
-      this.#ensCall(to, data) ??
-      (contract ? runContractCall(contract, from, data) : { returns: "0x" })
-    )
+    return callOutcome(this.#callEnv(), from, to, data)
+  }
+
+  #blockSettings(): FakeBlocks {
+    return { head: this.blockNumber, safeLag: this.safeLag, finalizedLag: this.finalizedLag }
+  }
+
+  /** The answer of a state read of `tag`: the node's refusal for a block it cannot serve, else `answer`. */
+  #atState(tag: unknown, answer: () => FakeRpcAnswer): FakeRpcAnswer {
+    return stateRefusal(tag, this.#blockSettings(), this.historyFrom) ?? answer()
+  }
+
+  #hasCode(address: string): boolean {
+    const isMulticall = this.hasMulticall && addressKey(address) === addressKey(this.chain.multicall ?? "")
+    return isMulticall || this.#contracts.has(addressKey(address))
   }
 
   #estimate(call: CallObject): FakeRpcAnswer {
@@ -407,22 +517,9 @@ export class FakeEvmChain {
     return "revert" in outcome ? revertAnswer(outcome.revert) : quantity(this.#gasRequired(to, data))
   }
 
-  #block(tag: unknown): FakeRpcAnswer {
-    const isLatest = tag === "latest" || tag === "pending" || tag === undefined
-    const number = isLatest ? this.blockNumber : toBigInt(tag)
-    if (number > this.blockNumber) return { result: null }
-    return {
-      result: {
-        number: quantityHex(number),
-        hash: blockHashOf(number),
-        parentHash: blockHashOf(number - 1n),
-        timestamp: quantityHex(number * SECONDS_PER_BLOCK),
-        gasLimit: quantityHex(BLOCK_GAS_LIMIT),
-        gasUsed: "0x0",
-        transactions: this.#blocks.get(number) ?? [],
-        ...(this.baseFee === undefined ? {} : { baseFeePerGas: quantityHex(this.baseFee) }),
-      },
-    }
+  #blockAt(number: bigint | undefined, full: unknown): FakeRpcAnswer {
+    if (number === undefined || number > this.blockNumber) return { result: null }
+    return { result: this.#blocks.blockObject(number, full === true, { chainId: this.chainId, baseFee: this.baseFee }) }
   }
 
   #receipt(hash: unknown): FakeRpcAnswer {
@@ -437,7 +534,7 @@ export class FakeEvmChain {
 
   #transactionByHash(hash: unknown): FakeRpcAnswer {
     const key = String(hash).toLowerCase()
-    const receipt = this.#mined.get(key)
+    const receipt = this.#blocks.receiptOf(key)
     const tx = receipt?.tx ?? this.#pool.find((held) => held.hash === key)
     return { result: tx ? transactionObject(tx, this.chainId, receipt) : null }
   }
@@ -447,47 +544,51 @@ export class FakeEvmChain {
     return {
       eth_chainId: () => quantity(BigInt(this.chainId)),
       eth_blockNumber: () => quantity(this.blockNumber),
-      eth_getBalance: ([address]) => quantity(this.balanceOf(String(address))),
+      eth_getBalance: ([address, tag]) => this.#atState(tag, () => quantity(this.balanceOf(String(address)))),
       eth_getTransactionCount: ([address, tag]) =>
-        quantity(tag === "pending" ? this.#pendingNonce(String(address)) : this.nonceOf(String(address))),
-      eth_getCode: ([address]) => ({
-        result: this.#contracts.has(addressKey(String(address))) ? "0x6080604052" : "0x",
-      }),
+        this.#atState(tag, () =>
+          quantity(tag === "pending" ? this.#pendingNonce(String(address)) : this.nonceOf(String(address))),
+        ),
+      eth_getCode: ([address, tag]) =>
+        this.#atState(tag, () => ({
+          result:
+            this.#code.get(addressKey(String(address))) ?? (this.#hasCode(String(address)) ? CONTRACT_CODE : "0x"),
+        })),
+      eth_getStorageAt: ([address, slot, tag]) =>
+        this.#atState(tag, () => ({
+          result: this.#storage.get(storageKey(String(address), BigInt(String(slot)))) ?? `0x${word(0n)}`,
+        })),
       eth_call: (params) => {
         const { from = ZERO_ADDRESS, to = ZERO_ADDRESS, data, input } = callObject(params)
-        return outcomeAnswer(this.#call(from, to, data ?? input ?? "0x"))
+        return this.#atState(params[1], () => outcomeAnswer(this.#call(from, to, data ?? input ?? "0x")))
       },
       eth_estimateGas: (params) => this.#estimate(callObject(params)),
-      eth_getBlockByNumber: ([tag]) => this.#block(tag),
+      eth_getBlockByNumber: ([tag, full]) => this.#blockAt(blockNumberOf(tag, this.#blockSettings()), full),
+      eth_getBlockByHash: ([hash, full]) => this.#blockAt(this.#blocks.numberOf(hash, this.blockNumber), full),
+      eth_feeHistory: (params) =>
+        this.feeHistory === "unsupported"
+          ? methodNotFound
+          : { result: feeHistoryAnswer(params, this.blockNumber, this.baseFee, this.#tip(), this.feeHistory) },
       eth_gasPrice: () => quantity(this.gasPrice ?? (this.baseFee ?? 0n) + this.#tip()),
       eth_maxPriorityFeePerGas: () =>
         this.priorityFee === "unsupported" ? methodNotFound : quantity(this.priorityFee),
       eth_sendRawTransaction: (params) => this.#send(params),
       eth_getTransactionReceipt: ([hash]) => this.#receipt(hash),
       eth_getTransactionByHash: ([hash]) => this.#transactionByHash(hash),
-      linea_estimateGas: () => {
-        if (!this.linea) return methodNotFound
-        const { gasLimit, baseFeePerGas, priorityFeePerGas } = this.linea
-        return {
-          result: {
-            gasLimit: quantityHex(gasLimit),
-            baseFeePerGas: quantityHex(baseFeePerGas),
-            priorityFeePerGas: quantityHex(priorityFeePerGas),
-          },
-        }
-      },
+      linea_estimateGas: () => lineaAnswer(this.linea),
+      eth_getLogs: (params) => this.#logs(params),
+      ...(this.chain.alchemy === undefined ? {} : this.alchemy.handlers()),
     }
   }
 
-  #tip(): bigint {
-    return this.priorityFee === "unsupported" ? GWEI / 10n : this.priorityFee
+  #logs(params: unknown[]): FakeRpcAnswer {
+    this.#logRequests += 1
+    if (this.#logFailure && this.#logRequests > this.#logFailure.after) return this.#logFailure.answer
+    const limits = { head: this.blockNumber, maxRange: this.maxLogRange, refusal: this.logRefusal }
+    return answerLogs(params, this.#blocks.receipts(), this.#directLogs, limits)
   }
-}
 
-function isBump(old: FakeTx, replacement: FakeTx): boolean {
-  const raises = (before: bigint, after: bigint) => after * 100n >= before * REPLACEMENT_PERCENT
-  return (
-    raises(old.maxFeePerGas, replacement.maxFeePerGas) &&
-    raises(old.maxPriorityFeePerGas, replacement.maxPriorityFeePerGas)
-  )
+  #tip(): bigint {
+    return this.priorityFee === "unsupported" ? DEFAULT_PRIORITY_FEE : this.priorityFee
+  }
 }

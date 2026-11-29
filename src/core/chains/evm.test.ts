@@ -7,6 +7,9 @@ import {
   EVM_CHAIN_KEYS,
   FEE_ORACLES,
   HYPERLIQUID_BRIDGE_ADDRESSES,
+  MULTICALL3_ADDRESS,
+  MULTICALL3_ZKSYNC_ADDRESS,
+  PERMIT2_ADDRESS,
   ensChainOf,
   evmChain,
   type EvmChain,
@@ -85,6 +88,39 @@ describe("the EVM chain table", () => {
     expect(evmChain("celo").nativeToken).toBe("0x471EcE3750Da237f93B8E339c536989b8978a438")
   })
 
+  test("every mainnet names CoinGecko's platform and native coin, as its /asset_platforms of 2026-11-29 gives them, and a testnet names none", () => {
+    const named = Object.fromEntries(
+      chains.filter((chain) => !chain.testnet).map((chain) => [chain.key, chain.coingecko] as const),
+    )
+    expect(named).toEqual({
+      ethereum: { platform: "ethereum", coin: "ethereum" },
+      base: { platform: "base", coin: "ethereum" },
+      arbitrum: { platform: "arbitrum-one", coin: "ethereum" },
+      optimism: { platform: "optimistic-ethereum", coin: "ethereum" },
+      polygon: { platform: "polygon-pos", coin: "polygon-ecosystem-token" },
+      bnb: { platform: "binance-smart-chain", coin: "binancecoin" },
+      avalanche: { platform: "avalanche", coin: "avalanche-2" },
+      linea: { platform: "linea", coin: "ethereum" },
+      scroll: { platform: "scroll", coin: "ethereum" },
+      zksync: { platform: "zksync", coin: "ethereum" },
+      unichain: { platform: "unichain", coin: "ethereum" },
+      gnosis: { platform: "xdai", coin: "xdai" },
+      celo: { platform: "celo", coin: "celo" },
+      mantle: { platform: "mantle", coin: "mantle" },
+      sonic: { platform: "sonic", coin: "sonic-3" },
+      "world-chain": { platform: "world-chain", coin: "ethereum" },
+      ink: { platform: "ink", coin: "ethereum" },
+      zora: { platform: "zora-network", coin: "ethereum" },
+    })
+    expect(chains.filter((chain) => chain.testnet && chain.coingecko !== undefined)).toEqual([])
+  })
+
+  test("Permit2 is the same valid address on every chain", () => {
+    expect(parseEvmAddress(PERMIT2_ADDRESS)).toBe(PERMIT2_ADDRESS)
+    expect(PERMIT2_ADDRESS).toBe("0x000000000022D473030F116dDEE9F6B43aC78BA3")
+    expect(chains.every((chain) => chain.permit2 === PERMIT2_ADDRESS)).toBe(true)
+  })
+
   test("the keys list the table in order", () => {
     expect(EVM_CHAIN_KEYS).toEqual(chains.map((chain) => chain.key) as typeof EVM_CHAIN_KEYS)
   })
@@ -112,6 +148,17 @@ describe("the system addresses", () => {
       expect(parseEvmAddress(address)).toBe(address)
     }
     expect(FEE_ORACLES.mantle).toBe(FEE_ORACLES.op)
+  })
+
+  test("Multicall3 sits at its usual address, at ZKsync's own, and is absent where it is not deployed", () => {
+    for (const address of [MULTICALL3_ADDRESS, MULTICALL3_ZKSYNC_ADDRESS]) {
+      expect(parseEvmAddress(address)).toBe(address)
+    }
+    const without = ["unichain-sepolia", "celo-sepolia", "sonic-testnet", "world-chain-sepolia"]
+    expect(chains.filter((chain) => chain.multicall === undefined).map((chain) => chain.key)).toEqual(without)
+    for (const key of ["zksync", "zksync-sepolia"]) expect(evmChain(key).multicall).toBe(MULTICALL3_ZKSYNC_ADDRESS)
+    const others = chains.filter((chain) => chain.multicall !== undefined && !chain.key.startsWith("zksync"))
+    expect(others.every((chain) => chain.multicall === MULTICALL3_ADDRESS)).toBe(true)
   })
 
   test("each bridge sits on a chain of the table, one mainnet and one testnet", () => {

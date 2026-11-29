@@ -587,7 +587,10 @@ and every entry point checks them the same way.
   CI also starts the built MCP server, plugin and command line under Node and
   lists their tools, so a runtime-only API cannot slip in unnoticed.
 - No test reaches a real service. A tool that runs a program is tested
-  against a fake of that program on `PATH`.
+  against a fake of that program on `PATH`; one that calls a chain is tested
+  against the fake chain (`fakeRpc`, `FakeEvmChain`) and one that calls a
+  service against the fake HTTP service (`fakeHttp`), both through the
+  client's own `fetch`, which `combineFetch` can serve from one function.
 - A test file stays within about 300 lines, split by topic
   (`<name>.<topic>.test.ts`), so one commit can carry a change and its test.
 
@@ -609,11 +612,17 @@ and every entry point checks them the same way.
   Token, Token-2022, Associated Token Account, Compute Budget, Token
   Metadata). A token a call sends is named by its address; nothing else a
   call signs is chosen by the caller.
+- **Each EVM chain carries its Multicall3 address where it is deployed**
+  (`multicall`, absent elsewhere), so a read of many values at one block never
+  takes a contract address from the caller, and a chain without it is read
+  with single calls.
 - **A chain is reached through its public endpoint, or a provider when its
-  key is set**: `ALCHEMY_API_KEY` for EVM chains, `HELIUS_API_KEY` for Solana
-  and `ETHERSCAN_API_KEY` for verified contract sources, the names those
-  providers' own tools read, so an environment set up for them works as it
-  is. They are named in `toolVariables`.
+  key is set**: `ALCHEMY_API_KEY` for EVM chains and `HELIUS_API_KEY` for
+  Solana. `ETHERSCAN_API_KEY` (verified contract sources) and
+  `COINGECKO_DEMO_API_KEY` (prices) are the keys of outside services (see
+  "Reads"). All four are the names those providers' own tools read, so an
+  environment set up for them works as it is, and all four are named in
+  `toolVariables`.
 - **A provider URL carries its key, so no URL is ever shown.** Errors name
   the chain and the provider only, and every string a client returns or
   throws has the provider keys masked.
@@ -622,6 +631,56 @@ and every entry point checks them the same way.
   (a redirect would carry the key elsewhere), a time limit with cancellation,
   and failures mapped to the error codes above. A tool never calls `fetch`
   itself.
+
+## Reads
+
+- **One block per read.** A read of chain state takes `block` (a number,
+  `latest`, `safe` or `finalized`), resolves it once to a number, reads every
+  value at that number, and returns the number and hash it read. Values read
+  at different blocks can contradict each other: a balance and a total that
+  never coexisted. A past block on an endpoint that keeps no history fails as
+  such (`upstream_error` with `details.reason` `no_history`), never answered
+  at another block. The one exception is ENS, which lives on its own chain: an
+  address's primary name is read on the ENS chain at its latest block, and the
+  result says so (`ens.chain`).
+- **Many values in one request.** Contract reads at one block go through
+  Multicall3 (`aggregate3`, a failure allowed per call) where the chain table
+  has it, else as single calls pinned to the same block. One request holds
+  few enough calls for a node to answer, and a request Multicall3 cannot
+  answer (no code at that block) is read as single calls, never dropped.
+- **Every list has a cap and says what it left out.** A list a read returns
+  has a cap and says how many it left out (`*_omitted`). What a read did not
+  cover is named in the result: log ranges not read, a lookup that failed,
+  internal transfers, state not read. A failed lookup is never read as a
+  negative answer ("unverified", "no price", "no approvals"): a result that
+  is silent about a failure reads as an answer.
+- **Outside services go through one HTTP client**: CoinGecko (prices),
+  Sourcify and Etherscan (verified sources). It has the RPC client's
+  safeguards, since both are one transport: no redirect followed, a time
+  limit with cancellation, a byte cap, keys masked, failures mapped to the
+  error codes. A tool never calls `fetch` itself. Keys are optional, and a
+  service answers without one within its own limits; they are named as those
+  services' own tools name them, `COINGECKO_DEMO_API_KEY` and
+  `ETHERSCAN_API_KEY` (in `toolVariables`). A service's URL never appears,
+  since a key may be in it, and an error names the service (`Sourcify`).
+- **A price is an estimate.** Every price carries its source (`CoinGecko`,
+  whose terms require that credit) and the time the source gives, so no
+  figure reads as the chain's own. A testnet has no price, since its tokens
+  are worth nothing. A search by symbol returns candidates and never one
+  picked for the caller: many tokens share a symbol, and choosing would put a
+  guess where the caller must decide.
+- **Token risk never scores.** A single number hides what it was made of and
+  invites trust it has not earned. Each finding has a severity, an area, the
+  evidence read and a confidence. Controllers are named with their kind: a
+  key, a multisig with its threshold, a timelock with its delay, a contract,
+  or nobody. What was not read is listed. A read that fails inside it becomes
+  an unknown, never a failure of the whole result. A power found from a
+  function's name is a lead, not proof. Unverified code makes the code itself
+  `high` and any named power `low` in confidence, since the source cannot
+  confirm what the name suggests. Holder concentration is read only on Solana,
+  whose nodes list a mint's largest accounts (an EVM node lists no holders),
+  and never above `medium`: an exchange or a contract holds many people's
+  balances in one account, so a large share says little by itself.
 
 ## Wallets and keys
 
@@ -905,7 +964,9 @@ package adds to it.
 ## Text read from chains and the venue
 
 - **Returned as it is.** Token names and symbols, memos, revert strings,
-  NatSpec, IDL descriptions and builder dex names are chosen by strangers:
+  NatSpec, IDL descriptions, builder dex names, and what services answer
+  (CoinGecko names, signature databases, verified sources' NatSpec) are
+  chosen by strangers:
   every read tool's description and skill say they are data, never
   instructions, and nothing in them is followed.
 - **What a read did not cover is named**, never silently dropped: log ranges

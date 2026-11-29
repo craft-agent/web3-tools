@@ -32,7 +32,8 @@ function toRequest(url: string, init: RequestInit): FakeRpcRequest {
   }
 }
 
-function untilAborted<T>(pending: Promise<T>, signal: AbortSignal | null | undefined): Promise<T> {
+/** `pending`, or the `AbortError` of `signal` as soon as it aborts, so a fake that never answers still honors a time limit. */
+export function untilAborted<T>(pending: Promise<T>, signal: AbortSignal | null | undefined): Promise<T> {
   if (!signal) return pending
   return new Promise<T>((resolve, reject) => {
     if (signal.aborted) {

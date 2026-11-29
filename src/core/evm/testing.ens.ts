@@ -1,11 +1,29 @@
 import { bytesToHex, hexToBytes } from "@noble/curves/utils.js"
 import { keccak_256 } from "@noble/hashes/sha3.js"
 import { ENS_UNIVERSAL_RESOLVER_ADDRESS } from "../chains/evm"
-import { abiString, addressWord, bytesOfHex, readWord, word, WORD_BYTES } from "./abi"
-import { selectorOf, type CallOutcome } from "./testing.contracts"
+import { abiString, addressWord, bytesOfHex, bytesTail, readWord, word, WORD_BYTES } from "./abi"
+import { addressKey, selectorOf, type CallOutcome } from "./testing.contracts"
 
 /** What the fake's Universal Resolver knows of a name: the address it points to, or that its resolver needs an off-chain lookup. */
 export type FakeEnsEntry = { address: string } | "offchain"
+
+/**
+ * What the fake's Universal Resolver knows of an address's primary name for one coin type: the name (`""` for an
+ * address whose reverse record is empty), that its resolver needs an off-chain lookup, or a name that does not
+ * resolve back to the address.
+ */
+export type FakePrimaryEntry = { name: string } | { unverified: string } | "offchain"
+
+/** The names and primary names of a fake Universal Resolver. */
+export type FakeEnsState = {
+  readonly names: ReadonlyMap<string, FakeEnsEntry>
+  readonly primaries: ReadonlyMap<string, FakePrimaryEntry>
+}
+
+/** The key a map of primary names holds the entry of `address` for `coinType` under. */
+export function primaryKey(address: string, coinType: bigint | number): string {
+  return `${addressKey(address)}:${coinType}`
+}
 
 /** The URL the fake's `OffchainLookup` revert asks a client to fetch; a test asserts nothing ever does. */
 export const OFFCHAIN_LOOKUP_URL = "https://ccip.example.org/{sender}/{data}.json"
@@ -18,6 +36,8 @@ const SELECTORS = {
   addr: selectorOf("addr(bytes32)"),
   offchainLookup: selectorOf("OffchainLookup(address,string[],bytes,bytes4,bytes)"),
   resolverNotFound: selectorOf("ResolverNotFound(bytes)"),
+  reverse: selectorOf("reverse(bytes,uint256)"),
+  reverseAddressMismatch: selectorOf("ReverseAddressMismatch(string,bytes)"),
 }
 
 const CALLBACK_SELECTOR = "12345678"
@@ -69,9 +89,31 @@ function offchainLookupData(): string {
   return `0x${SELECTORS.offchainLookup}${head.join("")}${urls}${word(0n)}${word(0n)}`
 }
 
-/** What a call to the fake's Universal Resolver (the caller checks `to`) answers, from the names it holds. */
-export function ensOutcome(names: ReadonlyMap<string, FakeEnsEntry>, data: string): CallOutcome {
+/** The answer `(string primary, address resolver, address reverseResolver)` for `name`, as the fake's one resolver gives it. */
+function primaryAnswer(name: string): string {
+  const resolver = addressWord(ENS_UNIVERSAL_RESOLVER_ADDRESS)
+  const text = `0x${bytesToHex(new TextEncoder().encode(name))}`
+  return `0x${[word(BigInt(3 * WORD_BYTES)), resolver, resolver].join("")}${bytesTail(text)}`
+}
+
+/** `reverse(address bytes, coinType)` against the primary names the fake holds; an address without an entry has no resolver. */
+function reverseOutcome(primaries: ReadonlyMap<string, FakePrimaryEntry>, args: Uint8Array): CallOutcome {
+  const address = bytesParameter(args, 0)
+  if (!address) return { revert: "" }
+  const entry = primaries.get(primaryKey(`0x${bytesToHex(address)}`, readWord(args, 1)))
+  if (entry === undefined) return { revert: "", data: `0x${SELECTORS.resolverNotFound}` }
+  if (entry === "offchain") return { revert: "", data: offchainLookupData() }
+  if ("unverified" in entry) return { revert: "", data: `0x${SELECTORS.reverseAddressMismatch}` }
+  return { returns: primaryAnswer(entry.name) }
+}
+
+/** What a call to the fake's Universal Resolver (the caller checks `to`) answers, from the names and primary names it holds. */
+export function ensOutcome(state: FakeEnsState, data: string): CallOutcome {
+  const { names, primaries } = state
   const bytes = bytesOfHex(data)
+  if (bytes && bytesToHex(bytes.subarray(0, SELECTOR_BYTES)) === SELECTORS.reverse) {
+    return reverseOutcome(primaries, bytes.subarray(SELECTOR_BYTES))
+  }
   if (!bytes || bytesToHex(bytes.subarray(0, SELECTOR_BYTES)) !== SELECTORS.resolve) return { revert: "" }
   const args = bytes.subarray(SELECTOR_BYTES)
   const dns = bytesParameter(args, 0)

@@ -29,7 +29,7 @@ describe("the status of a transaction", () => {
   test("pending while the node holds it without a result", async () => {
     const fake = fakeChain()
     const hash = await broadcastTransfer(fake)
-    expect((await readTransaction(fake, hash)).transaction).toEqual({
+    expect((await readTransaction(fake, hash)).transaction).toMatchObject({
       chain: "ethereum",
       hash,
       status: "pending",

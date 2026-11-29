@@ -8,6 +8,7 @@ import {
   callView,
   estimateGas,
   latestBaseFee,
+  LATEST_BLOCK,
   parseQuantity,
   priorityFee,
   revertRefusalOf,
@@ -47,7 +48,7 @@ export type FeeQuote = {
 export type CappedFees = { maxFeePerGas: bigint; maxPriorityFeePerGas: bigint }
 
 /** The gas of a transfer of the native coin to an account: the estimate stays as it is, with no margin. */
-const PLAIN_TRANSFER_GAS = 21_000n
+export const PLAIN_TRANSFER_GAS = 21_000n
 
 /** The margin on a gas estimate, as a ratio: 12/10. */
 const GAS_MARGIN = { numerator: 12n, denominator: 10n }
@@ -56,9 +57,10 @@ const GAS_MARGIN = { numerator: 12n, denominator: 10n }
 const L1_MARGIN = 2n
 
 /** How many base fees `maxFeePerGas` leaves room for. */
-const BASE_FEE_HEADROOM = 2n
+export const BASE_FEE_HEADROOM = 2n
 
-type DataFees = { l1Fee: bigint; operatorFee: bigint }
+/** The fees a chain charges beyond gas, in the native coin: 0 where it charges none. */
+export type DataFees = { l1Fee: bigint; operatorFee: bigint }
 
 const NO_DATA_FEES: DataFees = { l1Fee: 0n, operatorFee: 0n }
 
@@ -128,11 +130,12 @@ async function oracleWord(
   oracle: string,
   data: string,
   what: string,
+  block: string,
   onRevert?: bigint,
 ): Promise<bigint> {
   let answer
   try {
-    answer = await callView(client, oracle, data)
+    answer = await callView(client, oracle, data, block)
   } catch (error) {
     if (error instanceof ToolError && error.code === "upstream_error") throw unreadable(chain, what, error)
     throw error
@@ -146,7 +149,27 @@ async function oracleWord(
   return readWord(bytes, 0)
 }
 
-async function dataFees(client: JsonRpcClient, chain: EvmChain, request: EvmTransactionRequest): Promise<DataFees> {
+/** How `priceDataFees` reads and scales the oracles. */
+export type DataFeeOptions = {
+  /** What the L1 data fee is multiplied by; 1 by default. */
+  margin?: bigint
+  /** The block the oracles are read at, as a block tag or a hex quantity; the latest by default. */
+  block?: string
+}
+
+/**
+ * The L1 data fee and the operator fee of `request` on `chain`, read from the chain's oracle for its fee model (see
+ * `FeeModel`), in the native coin, with the L1 fee multiplied by `options.margin`; both 0 for a chain that charges
+ * none. `request` is only what the oracle prices: it is never sent or signed. An oracle that cannot be read is
+ * `upstream_error`.
+ */
+export async function priceDataFees(
+  client: JsonRpcClient,
+  chain: EvmChain,
+  request: EvmTransactionRequest,
+  options: DataFeeOptions = {},
+): Promise<DataFees> {
+  const { margin = 1n, block = LATEST_BLOCK } = options
   switch (chain.fee) {
     case "gas":
     case "linea":
@@ -154,29 +177,37 @@ async function dataFees(client: JsonRpcClient, chain: EvmChain, request: EvmTran
     case "op": {
       const oracle = FEE_ORACLES.op
       const unsigned = getL1FeeCall(unsignedEvmTransactionHex(request))
-      const l1Fee = await oracleWord(client, chain, oracle, unsigned, "L1 data fee")
+      const l1Fee = await oracleWord(client, chain, oracle, unsigned, "L1 data fee", block)
       const operatorFee = await oracleWord(
         client,
         chain,
         oracle,
         getOperatorFeeCall(request.gasLimit),
         "operator fee",
+        block,
         0n,
       )
-      return { l1Fee: l1Fee * L1_MARGIN, operatorFee }
+      return { l1Fee: l1Fee * margin, operatorFee }
     }
     case "mantle": {
       const oracle = FEE_ORACLES.mantle
       const unsigned = getL1FeeCall(unsignedEvmTransactionHex(request))
-      const l1Fee = await oracleWord(client, chain, oracle, unsigned, "L1 data fee")
-      const ratio = await oracleWord(client, chain, oracle, TOKEN_RATIO_CALL, "token ratio")
-      const operatorFee = await oracleWord(client, chain, oracle, getOperatorFeeCall(request.gasLimit), "operator fee")
-      return { l1Fee: l1Fee * ratio * L1_MARGIN, operatorFee }
+      const l1Fee = await oracleWord(client, chain, oracle, unsigned, "L1 data fee", block)
+      const ratio = await oracleWord(client, chain, oracle, TOKEN_RATIO_CALL, "token ratio", block)
+      const operatorFee = await oracleWord(
+        client,
+        chain,
+        oracle,
+        getOperatorFeeCall(request.gasLimit),
+        "operator fee",
+        block,
+      )
+      return { l1Fee: l1Fee * ratio * margin, operatorFee }
     }
     case "scroll": {
       const signed = getL1FeeCall(placeholderSignedEvmTransactionHex(request))
-      const l1Fee = await oracleWord(client, chain, FEE_ORACLES.scroll, signed, "L1 data fee")
-      return { l1Fee: l1Fee * L1_MARGIN, operatorFee: 0n }
+      const l1Fee = await oracleWord(client, chain, FEE_ORACLES.scroll, signed, "L1 data fee", block)
+      return { l1Fee: l1Fee * margin, operatorFee: 0n }
     }
   }
 }
@@ -200,16 +231,21 @@ export async function quoteFees(
     priorityFee: tip,
   } = await (chain.fee === "linea" ? lineaMarket(client, call) : gasMarket(client, call))
   const maxFeePerGas = BASE_FEE_HEADROOM * baseFee + tip
-  const { l1Fee, operatorFee } = await dataFees(client, chain, {
-    chainId: chain.chainId,
-    to: call.to,
-    value: call.value,
-    data: call.data,
-    nonce,
-    gasLimit,
-    maxFeePerGas,
-    maxPriorityFeePerGas: tip,
-  })
+  const { l1Fee, operatorFee } = await priceDataFees(
+    client,
+    chain,
+    {
+      chainId: chain.chainId,
+      to: call.to,
+      value: call.value,
+      data: call.data,
+      nonce,
+      gasLimit,
+      maxFeePerGas,
+      maxPriorityFeePerGas: tip,
+    },
+    { margin: L1_MARGIN },
+  )
   return {
     chain: chain.name,
     gasLimit,

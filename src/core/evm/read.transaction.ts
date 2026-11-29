@@ -1,55 +1,35 @@
-import { z } from "zod"
+import type { z } from "zod"
 import { evmChain, type EvmChain } from "../chains/evm"
 import { ToolError } from "../errors"
-import { OUTCOMES, sameIdentifier } from "../ledger/rows"
+import { sameIdentifier } from "../ledger/rows"
 import { readLedger, type LedgerRow } from "../ledger/store"
-import { evmClient, type RpcDeps } from "../rpc/client"
+import { evmClient, type JsonRpcClient, type RpcDeps } from "../rpc/client"
 import { requireRuntime } from "../runtime"
 import type { ToolContext } from "../tool"
-import { parseQuantity } from "./reads"
-import { findReceipt, holdsTransaction, transactionUrl } from "./send.lookup"
+import { decodeCalldata } from "./abi.decode"
+import type { SourceDeps } from "./abi.sources.types"
+import { HASH_PATTERN, resolveBlock, type PinnedBlock } from "./block"
+import { resolvedAbiSummary } from "./read.decode"
+import { isoTime, nativeText } from "./read.format"
+import { abiReaderAt, type AbiReader } from "./read.transaction.abi"
+import { authorizationEntries } from "./read.transaction.authorizations"
+import { readChanges } from "./read.transaction.changes"
+import { readEvents } from "./read.transaction.events"
+import { readFees } from "./read.transaction.fees"
+import {
+  blockBaseFee,
+  parseNodeReceipt,
+  parseNodeTransaction,
+  type NodeReceipt,
+  type NodeTransaction,
+} from "./read.transaction.node"
+import { replayRevert } from "./read.transaction.revert"
+import { TRANSACTION_NOT_READ, type ledgerPartSchema, type transactionSchema } from "./read.transaction.schema"
+import { LATEST_BLOCK, parseQuantity } from "./reads"
+import { transactionUrl } from "./send.lookup"
 
-/** A transaction hash: `0x` and 64 hex digits. */
-const HASH_PATTERN = /^0x[0-9a-fA-F]{64}$/
-
-/** Where a transaction stands on the node: landed and succeeded, landed and reverted, held without a result, or unknown to it. */
-export const TRANSACTION_STATUSES = ["confirmed", "failed", "pending", "not_found"] as const
-
-const ledgerPartSchema = z.object({
-  row: z.string().describe("The id of the transaction's row in the ledger."),
-  outcome: z.enum(OUTCOMES).describe("The row's outcome: unknown, pending, confirmed, failed or rejected."),
-  kind: z.string().describe("What the row records: native, erc20, erc721, erc1155, revoke_erc20 or revoke_operator."),
-  sender: z.string().describe("The sending wallet's address."),
-  recipient: z.string().describe("The recipient's address, or the spender's for a revoke."),
-  token: z.string().nullable().describe("The token's or the collection's address; null for the native coin."),
-  amount: z
-    .string()
-    .describe("The amount in the token's smallest unit, as digits; how many for an NFT; 0 for a revoke."),
-  nonce: z.string().nullable().describe("The nonce the transaction was signed with."),
-  created_at: z.string().describe("When the row was written, as an ISO 8601 time."),
-  updated_at: z.string().describe("When the row last changed, as an ISO 8601 time."),
-})
-
-/** The `transaction` result of `web3_evm_read`. */
-export const transactionSchema = z.object({
-  chain: z.string().describe("The chain's key."),
-  hash: z.string().describe("The transaction's hash, in lower case."),
-  status: z
-    .enum(TRANSACTION_STATUSES)
-    .describe(
-      "confirmed: landed and succeeded; failed: landed but reverted, the fee was spent; pending: the node holds it without a result; not_found: the node knows nothing of it.",
-    ),
-  block: z.string().nullable().describe("The block it landed in; null unless confirmed or failed."),
-  confirmations: z
-    .number()
-    .int()
-    .nullable()
-    .describe("The latest block less its block, plus 1; null unless confirmed or failed."),
-  explorer: z.string().describe("The transaction's page on the chain's block explorer."),
-  ledger: ledgerPartSchema
-    .nullable()
-    .describe("What this package's ledger holds of it, when a send or revoke of this package made it; else null."),
-})
+type Result = z.output<typeof transactionSchema>
+type NotRead = (typeof TRANSACTION_NOT_READ)[number]
 
 /** What `transaction` takes: the chain's key and the hash, both optional until the method needs them. */
 export type TransactionArgs = { chain?: string; hash?: string }
@@ -74,16 +54,117 @@ async function ledgerOf(
   return row === undefined ? null : ledgerPart(row)
 }
 
+/** The fields the transaction itself gives, whether or not it has landed. */
+function ownFields(chain: EvmChain, tx: NodeTransaction) {
+  return {
+    type: tx.type,
+    from: tx.from,
+    to: tx.to,
+    nonce: String(tx.nonce),
+    value: nativeText(chain, tx.value),
+    ...(tx.authorizations ? { authorizations: authorizationEntries(tx.authorizations) } : {}),
+  }
+}
+
+/** The data of `tx` decoded as a call, through the ABI of its `to` (`abi`, when the node kept the state to read it); `null` where there is no call. */
+async function callOf(tx: NodeTransaction, block: PinnedBlock, abiAt: AbiReader, deps: SourceDeps) {
+  if (tx.to === null || tx.data === "0x") return { call: null, unread: false }
+  const resolved = await abiAt(tx.to)
+  const { decoding, signatures } = await decodeCalldata(tx.data, { abi: resolved?.abi, deps })
+  return {
+    call: { block: String(block.number), abi: resolved ? resolvedAbiSummary(resolved) : null, decoding, signatures },
+    unread: resolved === undefined,
+  }
+}
+
+function notReadList(names: Iterable<NotRead>): NotRead[] {
+  const unread = new Set(names)
+  return TRANSACTION_NOT_READ.filter((name) => unread.has(name))
+}
+
+/** A transaction the node holds without a result: what it asks for, its data decoded at the latest block, and nothing from a receipt. */
+async function pendingFields(
+  chain: EvmChain,
+  client: JsonRpcClient,
+  tx: NodeTransaction,
+  deps: SourceDeps,
+): Promise<Partial<Result>> {
+  const own = ownFields(chain, tx)
+  const gas = readFees(chain, tx, undefined, null).gas
+  const hasCall = tx.to !== null && tx.data !== "0x"
+  const pinned = hasCall ? await resolveBlock(client, LATEST_BLOCK) : undefined
+  const { call, unread } = pinned
+    ? await callOf(tx, pinned, abiReaderAt(chain, client, pinned, deps), deps)
+    : { call: null, unread: false }
+  return {
+    ...own,
+    position: null,
+    time: null,
+    created_contract: null,
+    gas,
+    fee: null,
+    call,
+    not_read: notReadList(["internal_transfers", ...(unread ? (["call_abi"] as const) : [])]),
+  }
+}
+
+/** A transaction that landed: its fields, fee, decoded call and events, revert, and what moved. */
+async function landedFields(
+  chain: EvmChain,
+  client: JsonRpcClient,
+  tx: NodeTransaction,
+  receipt: NodeReceipt,
+  deps: SourceDeps,
+): Promise<Partial<Result>> {
+  const pinned = await resolveBlock(client, Number(receipt.block))
+  const reading = readFees(chain, tx, receipt, await blockBaseFee(client, pinned.tag))
+  const abiAt = abiReaderAt(chain, client, pinned, deps)
+  const [call, events, revert, changes] = await Promise.all([
+    callOf(tx, pinned, abiAt, deps),
+    readEvents(receipt.logs, abiAt, deps),
+    receipt.status === 0
+      ? (tx.to === null ? Promise.resolve(undefined) : abiAt(tx.to)).then((abi) =>
+          replayRevert(client, tx, receipt.block, abi, deps),
+        )
+      : undefined,
+    readChanges(client, chain, tx, receipt, reading.paid, pinned),
+  ])
+  const unread: NotRead[] = ["internal_transfers", ...reading.notRead]
+  if (call.unread) unread.push("call_abi")
+  if (events.abiUnread) unread.push("event_abi")
+  if (changes.factsUnread) unread.push("token_facts")
+  return {
+    ...ownFields(chain, tx),
+    position: receipt.position,
+    time: isoTime(pinned.timestamp),
+    created_contract: receipt.contractAddress,
+    gas: reading.gas,
+    fee: reading.fee,
+    call: call.call,
+    events: events.events,
+    events_omitted: events.eventsOmitted,
+    emitters: events.emitters,
+    abi_lookups_omitted: events.abiLookupsOmitted,
+    ...(revert ? { revert } : {}),
+    balance_changes: changes.balanceChanges,
+    nft_transfers: changes.nftTransfers,
+    nft_transfers_omitted: changes.nftTransfersOmitted,
+    not_read: notReadList(unread),
+  }
+}
+
 /**
  * Where the transaction `hash` stands on `chain`: `confirmed` or `failed` with its block and confirmations once it
- * has a receipt, `pending` while the node holds it without one, `not_found` when it knows nothing. A hash that is
- * not `0x` and 64 hex digits, or a call without `chain` and `hash`, is `invalid_argument`.
+ * has a receipt, `pending` while the node holds it without one, `not_found` when it knows nothing. For a transaction
+ * the node knows it adds what the transaction and its receipt say: its type, parties, value, gas and fee (burned,
+ * priority and, where the receipt gives it, the L1 data fee), its data decoded as a call through the verified ABI of its
+ * `to` at its block, every log decoded (at most 100, the ABI of at most 6 emitters looked up), for a failed one the
+ * revert reason by replaying it at the block before its own, the native and token balance changes and the NFT
+ * transfers its logs show, and the EIP-7702 authorizations it sets. Internal transfers are never read (no trace is
+ * run) and `not_read` says so. A pending transaction gives only what it asks for. A hash that is not `0x` and 64 hex
+ * digits, or a call without `chain` and `hash`, is `invalid_argument`.
  */
-export async function readTransaction(
-  args: TransactionArgs,
-  ctx: ToolContext,
-  deps: RpcDeps,
-): Promise<z.output<typeof transactionSchema>> {
+export async function readTransaction(args: TransactionArgs, ctx: ToolContext, deps: RpcDeps): Promise<Result> {
   if (args.chain === undefined || args.hash === undefined) {
     throw new ToolError("invalid_argument", 'Method "transaction" needs `chain` and `hash`.')
   }
@@ -92,19 +173,32 @@ export async function readTransaction(
   }
   const chain = evmChain(args.chain)
   const hash = args.hash.toLowerCase()
-  const client = evmClient(chain, { ...deps, signal: ctx.signal })
+  const options = { ...deps, signal: ctx.signal }
+  const client = evmClient(chain, options)
   const ledger = await ledgerOf(ctx, chain, hash)
   const base = { chain: chain.key, hash, explorer: transactionUrl(chain, hash), ledger }
-  const receipt = await findReceipt(client, hash)
-  if (receipt === null) {
-    const status = (await holdsTransaction(client, hash)) ? "pending" : "not_found"
-    return { ...base, status, block: null, confirmations: null }
+  const [receiptAnswer, txAnswer] = await Promise.all([
+    client.call<unknown>("eth_getTransactionReceipt", [hash]),
+    client.call<unknown>("eth_getTransactionByHash", [hash]),
+  ])
+  const tx = txAnswer === null ? undefined : parseNodeTransaction(client, txAnswer)
+  if (receiptAnswer === null) {
+    if (!tx) return { ...base, status: "not_found", block: null, confirmations: null }
+    return {
+      ...base,
+      status: "pending",
+      block: null,
+      confirmations: null,
+      ...(await pendingFields(chain, client, tx, options)),
+    }
   }
+  const receipt = parseNodeReceipt(client, receiptAnswer)
   const head = parseQuantity(client, await client.call("eth_blockNumber"), "eth_blockNumber")
-  return {
+  const landed = {
     ...base,
-    status: receipt.status === 1 ? "confirmed" : "failed",
+    status: receipt.status === 1 ? ("confirmed" as const) : ("failed" as const),
     block: String(receipt.block),
     confirmations: head >= receipt.block ? Number(head - receipt.block) + 1 : 1,
   }
+  return tx ? { ...landed, ...(await landedFields(chain, client, tx, receipt, options)) } : landed
 }

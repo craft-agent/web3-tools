@@ -31,6 +31,8 @@ export type FakeErc20 = {
   kind: "erc20"
   decimals: FakeDecimals
   symbol: FakeSymbol
+  /** What `name()` answers; `undefined` for a token without one, which reverts. */
+  name?: FakeSymbol
   balances: Map<string, bigint>
   allowances: Map<string, bigint>
   transfer: FakeTransfer
@@ -44,6 +46,8 @@ export type FakeErc721 = {
   interfaces: Set<string>
   /** What `symbol()` answers; `undefined` for a collection without one, which reverts. */
   symbol: FakeSymbol | undefined
+  /** What `name()` answers; `undefined` for a collection without one, which reverts. */
+  name?: FakeSymbol
 }
 
 /** An ERC-1155 token contract. `balances` is keyed `owner:id`; `operators` and `interfaces` as for ERC-721. */
@@ -54,17 +58,32 @@ export type FakeErc1155 = {
   interfaces: Set<string>
   /** What `symbol()` answers; `undefined` for a collection without one, which reverts. */
   symbol: FakeSymbol | undefined
+  /** What `name()` answers; `undefined` for a collection without one, which reverts. */
+  name?: FakeSymbol
 }
 
 /** A contract the fake gives code and nothing else: every call to it answers nothing. */
 export type FakePlainContract = { kind: "plain" }
 
-export type FakeContract = FakeErc20 | FakeErc721 | FakeErc1155 | FakePlainContract
+/** Permit2's allowances, by `owner:token:spender` (lower case): what `allowance(owner, token, spender)` answers. */
+export type FakePermit2 = { kind: "permit2"; allowances: Map<string, Permit2Allowance> }
+
+/** One allowance of the fake Permit2: what `allowance(owner, token, spender)` answers. */
+export type Permit2Allowance = { amount: bigint; expiration: bigint; nonce: bigint }
+
+/**
+ * A contract that answers fixed return data (`0x` hex) by selector (8 lower case hex digits, without `0x`), and reverts
+ * for any other call. `reverts` makes a selector revert with fixed revert data (`0x` hex), a custom error's for one.
+ */
+export type FakeStaticContract = { kind: "static"; answers: Map<string, string>; reverts?: Map<string, string> }
+
+export type FakeContract = FakeErc20 | FakeErc721 | FakeErc1155 | FakePlainContract | FakeStaticContract | FakePermit2
 
 /** An ERC-20 as a test describes it; every part is optional (18 decimals, symbol "TKN", `transfer` true). Addresses are in any case. */
 export type Erc20Init = {
   decimals?: FakeDecimals
   symbol?: FakeSymbol
+  name?: FakeSymbol
   balances?: Record<string, bigint>
   /** By owner, then spender. */
   allowances?: Record<string, Record<string, bigint>>
@@ -77,6 +96,7 @@ export type Erc721Init = {
   operators?: [string, string][]
   interfaces?: string[]
   symbol?: FakeSymbol
+  name?: FakeSymbol
 }
 
 /** An ERC-1155 as a test describes it. `balances` lists `[owner, id, count]`. */
@@ -85,7 +105,11 @@ export type Erc1155Init = {
   operators?: [string, string][]
   interfaces?: string[]
   symbol?: FakeSymbol
+  name?: FakeSymbol
 }
+
+/** Permit2 as a test describes it: its allowances as `[owner, token, spender, amount, expiration, nonce]`. */
+export type Permit2Init = { allowances?: [string, string, string, bigint, bigint, bigint?][] }
 
 /**
  * The result of running a call on a contract: a revert with its reason (and, for a custom error, its data as
@@ -103,6 +127,7 @@ export function newErc20(init: Erc20Init = {}): FakeErc20 {
     kind: "erc20",
     decimals: init.decimals ?? 18,
     symbol: init.symbol ?? "TKN",
+    name: init.name,
     balances: new Map(Object.entries(init.balances ?? {}).map(([owner, amount]) => [addressKey(owner), amount])),
     allowances,
     transfer: init.transfer ?? "true",
@@ -123,6 +148,7 @@ export function newErc721(init: Erc721Init = {}): FakeErc721 {
     ),
     interfaces: interfaceIds(init.interfaces),
     symbol: init.symbol,
+    name: init.name,
   }
 }
 
@@ -135,7 +161,19 @@ export function newErc1155(init: Erc1155Init = {}): FakeErc1155 {
     ),
     interfaces: interfaceIds(init.interfaces),
     symbol: init.symbol,
+    name: init.name,
   }
+}
+
+/** A Permit2 holding the allowances `init` lists; the nonce of one is 0 unless given. */
+export function newPermit2(init: Permit2Init = {}): FakePermit2 {
+  const entries = (init.allowances ?? []).map(
+    ([owner, token, spender, amount, expiration, nonce]): [string, Permit2Allowance] => [
+      `${addressKey(owner)}:${addressKey(token)}:${addressKey(spender)}`,
+      { amount, expiration, nonce: nonce ?? 0n },
+    ],
+  )
+  return { kind: "permit2", allowances: new Map(entries) }
 }
 
 /** The data a node gives with a revert: `Error(reason)`, or nothing for an empty reason. */
@@ -183,6 +221,7 @@ function interfaceTable<C extends FakeErc721 | FakeErc1155>(): Record<
 > {
   return {
     "symbol()": (contract) => (contract.symbol === undefined ? revert() : symbolAnswer(contract.symbol)),
+    "name()": (contract) => (contract.name === undefined ? revert() : symbolAnswer(contract.name)),
     "supportsInterface(bytes4)": (contract, _caller, [id]) => ({
       returns: boolWord(contract.interfaces.has((id >> 224n).toString(16).padStart(8, "0"))),
     }),
@@ -207,6 +246,10 @@ function approvedFor(contract: FakeErc721 | FakeErc1155, owner: string, caller: 
 const ERC20: Table<FakeErc20> = table<FakeErc20>({
   "decimals()": (token) => decimalsAnswer(token.decimals),
   "symbol()": (token) => symbolAnswer(token.symbol),
+  "name()": (token) => (token.name === undefined ? revert() : symbolAnswer(token.name)),
+  "totalSupply()": (token) => ({
+    returns: unsigned([...token.balances.values()].reduce((sum, held) => sum + held, 0n)),
+  }),
   "balanceOf(address)": (token, _caller, [owner]) => ({
     returns: unsigned(token.balances.get(addressOf(owner)) ?? 0n),
   }),
@@ -273,6 +316,13 @@ const ERC1155: Table<FakeErc1155> = table<FakeErc1155>({
   },
 })
 
+const PERMIT2: Table<FakePermit2> = table<FakePermit2>({
+  "allowance(address,address,address)": (permit2, _caller, [owner, token, spender]) => {
+    const held = permit2.allowances.get(`${addressOf(owner)}:${addressOf(token)}:${addressOf(spender)}`)
+    return { returns: `0x${word(held?.amount ?? 0n)}${word(held?.expiration ?? 0n)}${word(held?.nonce ?? 0n)}` }
+  },
+})
+
 /**
  * Runs `data` as a call from `caller` on `contract`, as the EVM would for `eth_call` and for a mined transaction:
  * the functions the fixed calls and reads of this package use, with the revert reasons the standard
@@ -283,12 +333,21 @@ export function runContractCall(contract: FakeContract, caller: string, data: st
   switch (contract.kind) {
     case "plain":
       return { returns: NOTHING }
+    case "static": {
+      const selector = bytes ? bytesToHex(bytes.subarray(0, SELECTOR_BYTES)) : undefined
+      const reverting = selector === undefined ? undefined : contract.reverts?.get(selector)
+      if (reverting !== undefined) return { revert: "", data: reverting }
+      const answer = selector === undefined ? undefined : contract.answers.get(selector)
+      return answer === undefined ? revert() : { returns: answer }
+    }
     case "erc20":
       return dispatch(ERC20, contract, caller, bytes)
     case "erc721":
       return dispatch(ERC721, contract, caller, bytes)
     case "erc1155":
       return dispatch(ERC1155, contract, caller, bytes)
+    case "permit2":
+      return dispatch(PERMIT2, contract, caller, bytes)
   }
 }
 

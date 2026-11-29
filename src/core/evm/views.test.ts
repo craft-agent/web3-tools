@@ -22,6 +22,7 @@ describe("the selectors of the reads", () => {
   test.each([
     ["decimals()", VIEW_SELECTORS.decimals],
     ["symbol()", VIEW_SELECTORS.symbol],
+    ["totalSupply()", VIEW_SELECTORS.totalSupply],
     ["balanceOf(address)", VIEW_SELECTORS.balanceOf],
     ["allowance(address,address)", VIEW_SELECTORS.allowance],
     ["ownerOf(uint256)", VIEW_SELECTORS.ownerOf],
