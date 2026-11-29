@@ -29,7 +29,14 @@ import { feeForMessage, prioritizationFees, type FeeClock } from "./testing.clus
 import { FakeHistory, type FakeReward, type FakeTransactionInit } from "./testing.cluster.history"
 import { landedFrom } from "./testing.cluster.landed"
 import { encodeMetadata, type MetadataInit } from "./testing.cluster.metadata"
-import { ENCODINGS, minContextRefusal, multipleAccounts, tokenAccountsByOwner } from "./testing.cluster.reads"
+import {
+  ENCODINGS,
+  epochInfo,
+  largestAccounts,
+  minContextRefusal,
+  multipleAccounts,
+  tokenAccountsByOwner,
+} from "./testing.cluster.reads"
 import { simulationAnswer } from "./testing.cluster.simulate"
 import {
   accountValue,
@@ -61,7 +68,7 @@ export type { FakeSolanaTx } from "./testing.cluster.tx"
 
 /** The settings of a fake cluster; each is also a field a test may change later. */
 export type FakeClusterOptions = Partial<
-  Pick<FakeSolanaCluster, "blockHeight" | "lamportsPerByte" | "priorityFees" | "revertWhen">
+  Pick<FakeSolanaCluster, "blockHeight" | "lamportsPerByte" | "priorityFees" | "revertWhen" | "epoch">
 >
 
 /** What a mint is made with; every field has a default: the Token program, 6 decimals, a supply of 0 and no authority or extension. */
@@ -114,6 +121,8 @@ const SLOT_OFFSET = 1000n
 
 const FIRST_BLOCK_HEIGHT = 1000n
 
+const DEFAULT_EPOCH = 500n
+
 const DEFAULT_DECIMALS = 6
 
 const BLOCKHASH_SEED = utf8ToBytes("fake blockhash")
@@ -149,6 +158,8 @@ function blockhashAt(height: bigint): string {
 export class FakeSolanaCluster {
   readonly chain: SolanaChain
   blockHeight = FIRST_BLOCK_HEIGHT
+  /** The epoch `getEpochInfo` answers; that answer has no context, as a node's has none. */
+  epoch = DEFAULT_EPOCH
   /** Rent per byte of an account and its 128 bytes of overhead: 5080, so 0 bytes hold 650,240 and 165 bytes 1,488,440. */
   lamportsPerByte = DEFAULT_LAMPORTS_PER_BYTE
   /** The prices, in micro-lamports per compute unit, that `getRecentPrioritizationFees` answers, newest first. */
@@ -514,7 +525,9 @@ export class FakeSolanaCluster {
       getAccountInfo: (params) => this.#accountInfo(params),
       getMultipleAccounts: (params) => multipleAccounts(this.#accounts, this.slot, params),
       getTokenAccountsByOwner: (params) => tokenAccountsByOwner(this.#accounts, this.slot, params),
+      getTokenLargestAccounts: (params) => largestAccounts(this.#accounts, this.slot, params),
       getSlot: () => ({ result: Number(this.slot) }),
+      getEpochInfo: () => epochInfo(this.slot, this.blockHeight, this.epoch),
       getBalance: ([address]) => inContext(this.slot, Number(this.balanceOf(String(address)))),
       getMinimumBalanceForRentExemption: ([space]) => ({ result: Number(this.rentFor(Number(space))) }),
       getLatestBlockhash: () =>

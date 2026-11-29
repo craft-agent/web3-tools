@@ -8,6 +8,12 @@ const NOT_DEACTIVATED = 2n ** 64n - 1n
 
 const TABLE_META_BYTES = 56
 const DEFAULT_CODE_BYTES = 100
+const ADDRESS_BYTES = 32
+
+/** Where `LookupTableMeta` keeps the deactivation slot, the flag that an authority is set, and the authority. */
+const TABLE_DEACTIVATION_AT = 4
+const TABLE_AUTHORITY_FLAG_AT = 21
+const TABLE_AUTHORITY_AT = 22
 
 function u32le(value: number): Uint8Array {
   const bytes = new Uint8Array(4)
@@ -37,10 +43,10 @@ export type LookupTableInit = {
 export function lookupTableData(init: LookupTableInit): Uint8Array {
   const meta = new Uint8Array(TABLE_META_BYTES)
   meta.set(u32le(1), 0)
-  meta.set(u64le(init.deactivationSlot ?? NOT_DEACTIVATED), 4)
+  meta.set(u64le(init.deactivationSlot ?? NOT_DEACTIVATED), TABLE_DEACTIVATION_AT)
   if (init.authority) {
-    meta[21] = 1
-    meta.set(base58.decode(init.authority), 22)
+    meta[TABLE_AUTHORITY_FLAG_AT] = 1
+    meta.set(base58.decode(init.authority), TABLE_AUTHORITY_AT)
   }
   return concatBytes(meta, ...init.addresses.map((address) => base58.decode(address)))
 }
@@ -70,7 +76,8 @@ export function addUpgradeableProgram(
   init: UpgradeableProgramInit,
 ): FakeSolanaCluster {
   const loader = SOLANA_PROGRAMS.bpfLoaderUpgradeableProgram
-  const authority = init.authority === null ? new Uint8Array(33) : Uint8Array.of(1, ...base58.decode(init.authority))
+  const authority =
+    init.authority === null ? new Uint8Array(1 + ADDRESS_BYTES) : Uint8Array.of(1, ...base58.decode(init.authority))
   const code = new Uint8Array(init.codeBytes ?? DEFAULT_CODE_BYTES)
   return cluster
     .setAccount(program, {
@@ -79,6 +86,37 @@ export function addUpgradeableProgram(
       data: concatBytes(u32le(2), base58.decode(init.programData)),
     })
     .setAccount(init.programData, { owner: loader, data: concatBytes(u32le(3), u64le(init.slot), authority, code) })
+}
+
+/** What an SPL Token multisig account is made with: its signers and how many must sign. */
+export type MultisigInit = {
+  signers: readonly string[]
+  required: number
+  /** Defaults to the Token program. */
+  program?: string
+}
+
+/** The bytes of an SPL Token multisig account. */
+const MULTISIG_BYTES = 355
+
+/** Puts an SPL Token multisig account at `address`, which a node's `jsonParsed` shows with its threshold and signers. */
+export function addMultisig(cluster: FakeSolanaCluster, address: string, init: MultisigInit): FakeSolanaCluster {
+  const program = init.program ?? SOLANA_PROGRAMS.tokenProgram
+  const info = {
+    isInitialized: true,
+    numRequiredSigners: init.required,
+    numValidSigners: init.signers.length,
+    signers: [...init.signers],
+  }
+  return cluster.setAccount(address, {
+    owner: program,
+    space: MULTISIG_BYTES,
+    parsed: {
+      program: program === SOLANA_PROGRAMS.tokenProgram ? "spl-token" : "spl-token-2022",
+      type: "multisig",
+      info,
+    },
+  })
 }
 
 /** What a Loader v4 program is made with. */
@@ -94,7 +132,7 @@ const V4_STATUSES = { retracted: 0n, deployed: 1n, finalized: 2n } as const
 
 /** Puts a Loader v4 program at `program`: its state is the first 48 bytes of the account itself. */
 export function addLoaderV4Program(cluster: FakeSolanaCluster, program: string, init: LoaderV4Init): FakeSolanaCluster {
-  const address = init.address === null ? new Uint8Array(32) : base58.decode(init.address)
+  const address = init.address === null ? new Uint8Array(ADDRESS_BYTES) : base58.decode(init.address)
   const code = new Uint8Array(init.codeBytes ?? DEFAULT_CODE_BYTES)
   return cluster.setAccount(program, {
     owner: SOLANA_PROGRAMS.loaderV4Program,

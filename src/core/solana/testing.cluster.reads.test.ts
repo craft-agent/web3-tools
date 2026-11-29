@@ -3,6 +3,7 @@ import { SOLANA_PROGRAMS } from "../chains/solana"
 import { RpcRefusal } from "../rpc/client"
 import { testAddress } from "./testing"
 import { FakeSolanaCluster } from "./testing.cluster"
+import { addMultisig } from "./testing.cluster.accounts"
 
 const OWNER = testAddress(1)
 const MINT = testAddress(2)
@@ -75,6 +76,69 @@ describe("getTokenAccountsByOwner in the fake", () => {
     expect(byProgram.value.map((entry) => entry.pubkey)).toEqual([first, second])
     expect(byMint.value.map((entry) => entry.pubkey)).toEqual([second])
     expect(byMint.value[0]?.account).toMatchObject({ data: { parsed: { type: "account" } } })
+  })
+})
+
+describe("getTokenLargestAccounts in the fake", () => {
+  test("lists the mint's accounts that hold something, the largest first, at most 20, and refuses a non-mint", async () => {
+    for (let index = 0; index < 22; index++) {
+      cluster.addAssociatedTokenAccount(testAddress(500 + index), MINT, { amount: BigInt(index) })
+    }
+    const empty = cluster.addAssociatedTokenAccount(OWNER, MINT)
+    const client = cluster.client()
+
+    const answer = await client.call<{ context: { slot: number }; value: { address: string; amount: string }[] }>(
+      "getTokenLargestAccounts",
+      [MINT, { commitment: "confirmed" }],
+    )
+    const refusal = await refusalOf(client.call("getTokenLargestAccounts", [OWNER]))
+
+    expect(answer.context.slot).toBe(Number(cluster.slot))
+    expect(answer.value.map(({ amount }) => amount)).toEqual(
+      Array.from({ length: 20 }, (_, index) => String(21 - index)),
+    )
+    expect(answer.value.map(({ address }) => address)).not.toContain(empty)
+    expect(answer.value[0]).toMatchObject({ decimals: 6, uiAmountString: "0.000021" })
+    expect(refusal.rpc.code).toBe(-32602)
+  })
+
+  test("a request for a slot beyond the cluster's is refused, and an injected answer replaces it", async () => {
+    const client = cluster.client()
+    const params = [MINT, { minContextSlot: Number(cluster.slot) + 1 }]
+    expect((await refusalOf(client.call("getTokenLargestAccounts", params))).rpc.code).toBe(-32016)
+
+    cluster.inject("getTokenLargestAccounts", { error: { code: -32601, message: "Method not found" } })
+    expect((await refusalOf(client.call("getTokenLargestAccounts", [MINT]))).rpc.code).toBe(-32601)
+  })
+})
+
+describe("getEpochInfo in the fake", () => {
+  test("answers the settable epoch with no context, as a node does", async () => {
+    cluster.epoch = 42n
+    const answer = await cluster.client().call<Record<string, unknown>>("getEpochInfo", [{ commitment: "confirmed" }])
+
+    expect(answer).toMatchObject({ epoch: 42, absoluteSlot: Number(cluster.slot), slotsInEpoch: 432_000 })
+    expect(answer).not.toHaveProperty("context")
+    expect(new FakeSolanaCluster("solana", { epoch: 7n }).epoch).toBe(7n)
+  })
+})
+
+describe("an SPL multisig in the fake", () => {
+  test("shows its threshold and signers as a node's jsonParsed does", async () => {
+    const signers = [testAddress(5), testAddress(6)]
+    addMultisig(cluster, testAddress(7), { signers, required: 2 })
+
+    const { value } = await cluster
+      .client()
+      .call<{ value: unknown[] }>("getMultipleAccounts", [[testAddress(7)], { encoding: "jsonParsed" }])
+
+    expect(value[0]).toMatchObject({
+      owner: SOLANA_PROGRAMS.tokenProgram,
+      data: {
+        program: "spl-token",
+        parsed: { type: "multisig", info: { isInitialized: true, numRequiredSigners: 2, numValidSigners: 2, signers } },
+      },
+    })
   })
 })
 
