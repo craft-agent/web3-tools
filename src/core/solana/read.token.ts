@@ -19,10 +19,15 @@ export type TokenArgs = { chain?: string; token?: string }
 type Metadata = TokenResult["metadata"]
 
 /** The token programs, as a result names them. */
-const TOKEN_PROGRAM_LABELS = {
+export const TOKEN_PROGRAM_LABELS = {
   [SOLANA_PROGRAMS.tokenProgram]: "Token",
   [SOLANA_PROGRAMS.token2022Program]: "Token-2022",
 } as const
+
+/** The token program at `address`, named as a result names it. */
+export function tokenProgramOf(address: string): TokenResult["program"] {
+  return { name: TOKEN_PROGRAM_LABELS[address as keyof typeof TOKEN_PROGRAM_LABELS], address }
+}
 
 /**
  * The metadata a result shows: the mint's own Token-2022 metadata, else its Token Metadata account, with what could not
@@ -109,7 +114,7 @@ export async function readToken(args: TokenArgs, ctx: ToolContext, deps: RpcDeps
     chain: chain.key,
     token: mint,
     slot,
-    program: { name: TOKEN_PROGRAM_LABELS[facts.program as keyof typeof TOKEN_PROGRAM_LABELS], address: facts.program },
+    program: tokenProgramOf(facts.program),
     decimals: facts.decimals,
     supply: { raw: String(facts.supply), formatted: formatAmount(facts.supply, facts.decimals) },
     mint_authority: view.mintAuthority,
