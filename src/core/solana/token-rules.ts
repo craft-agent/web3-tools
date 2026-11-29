@@ -188,8 +188,8 @@ function malformed(): ToolError {
   return new ToolError("upstream_error", "The token's metadata account is malformed.")
 }
 
-/** Reads a Token Metadata account's fields front to back, as Borsh lays them out. */
-class MetadataReader {
+/** Reads a Token Metadata account's fields front to back, as Borsh lays them out; a read past the end is `upstream_error`. */
+export class MetadataReader {
   position = 0
 
   constructor(private readonly bytes: Uint8Array) {}
