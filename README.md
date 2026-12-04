@@ -315,7 +315,7 @@ raises CoinGecko's limits; Jupiter is asked without a key.
 
 ### Hyperliquid (`hyperliquid`)
 
-Off by default; turn it on with the `toolsets` setting (`hyperliquid` beside the defaults, or `all`; see [Settings](#settings)). Reads Hyperliquid's perp dexs, perp markets and spot pairs.
+Off by default; turn it on with the `toolsets` setting (`hyperliquid` beside the defaults, or `all`; see [Settings](#settings)). Reads Hyperliquid's perp dexs, perp markets and spot pairs, and one market's book, candles and funding.
 
 | Tool                    | What it does                                                       | Class |
 | ----------------------- | ------------------------------------------------------------------ | ----- |
@@ -328,6 +328,9 @@ Off by default; turn it on with the `toolsets` setting (`hyperliquid` beside the
 | `dexs`    | The venue's own perp dex and the builders', with deployers, collateral tokens, market counts and first asset ids                                                 |
 | `markets` | The perp markets of one dex (`dex`, or the venue's own) with asset ids, decimals, prices, 24h change, volume, open interest and funding; `sort`, `limit`, `coin` |
 | `spots`   | The spot pairs with their tokens, asset ids and figures; `coin`, `quote`, `sort`, `limit`                                                                        |
+| `book`    | One market's order book: the best `levels` of each side, best prices, mid, spread and depth; `coin`, `dex`, `levels`, `sig_figs`                                 |
+| `candles` | A page of one market's candles at an `interval`, as rows with a summary; `coin`, `dex`, `interval`, `start`, `end`, `limit`, `cursor`                            |
+| `funding` | A page of one perp's hourly funding rows with a summary; `coin`, `dex`, `start`, `end`, `limit`, `cursor`                                                        |
 
 Every call names its `network`, `mainnet` or `testnet`; none has a default, and
 a testnet's figures say nothing about mainnet. A list is capped and says what it
@@ -341,6 +344,26 @@ with its token index and id) to choose from, never picked. A name is looked up
 in the venue's listing first, so one that is not there is `not_found`. Figures
 are the venue's at the time of the read, returned as it wrote them; the
 percentages and notional values are computed from them exactly.
+`book`, `candles` and `funding` name their market (`coin` as the venue takes it,
+`kind`, asset id, decimals, and the dex or the pair's tokens) and take a perp or,
+for `book` and `candles`, a spot pair; spot has no funding. A book shows at most
+20 levels a side because the venue gives no more: a side that has 20 says so,
+and `sig_figs` merges price levels to see deeper. A time (`start`, `end`) is an
+ISO 8601 date (`2026-12-01`, midnight UTC) or date-time with a zone
+(`2026-12-01T06:30:00Z`, `...+09:00`), never a bare number, and results give
+times the same way. `candles` and `funding` read a page at a time: the newest
+`limit` rows of the window (up to now by default), oldest first, from one data
+request (two for candles when a page hits a gap in a thin market: the read then
+asks once more over everything left in the window, so the gap is jumped).
+`next_cursor` continues with the rows before the page, down to `start`; pass it
+back as `cursor` with the same arguments and no `end`, until it is null. The
+venue keeps only the newest 5000 candles of an interval, so candles before about
+that many intervals ago may not be there: a window that starts earlier is still
+asked for, and the result says so (`not_read`), suggesting a longer interval. A
+read that ends on nothing says why: `older: "none"` when the market had no row
+in the window, `"cut"` when the window starts before what the venue keeps. A page
+is never presented as whole when it is not. The mean funding annualized is what
+the page's hours averaged, not a forecast.
 The venue allows a limited number of requests a minute per IP: a read makes a
 few and never retries, and a refusal says it was rate limited. Names of builder
 dexs and tokens are chosen by whoever deployed them and are data, never

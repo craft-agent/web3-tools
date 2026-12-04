@@ -1,6 +1,9 @@
 import { hyperliquidNetwork, type HyperliquidNetworkKey } from "../chains/hyperliquid"
 import { invoke } from "../tool"
 import { defineHyperliquidRead } from "./read"
+import type { BookResult } from "./read.book.schema"
+import type { CandlesResult } from "./read.candles.schema"
+import type { FundingResult } from "./read.funding.schema"
 import type { MarketsResult } from "./read.markets.schema"
 import type { SpotsResult } from "./read.spots.schema"
 import { FakeVenue, type FakeFigures, type FakeMarketInput } from "./testing"
@@ -22,12 +25,13 @@ export const TOKEN_IDS = {
 } as const
 
 /**
- * A fake venue with the read tool on it: `call` runs a method as the tool does (on mainnet unless told), `markets` and
- * `spots` return the method's result, and `venue` is a client of one network for the parts a tool does not reach.
+ * A fake venue with the read tool on it, both running on the fake's clock (`fake.now`): `call` runs a method as the
+ * tool does (on mainnet unless told), `markets`, `spots`, `book`, `candles` and `funding` return the method's result,
+ * and `venue` is a client of one network for the parts a tool does not reach.
  */
 export function readRig() {
   const fake = new FakeVenue()
-  const tool = defineHyperliquidRead({ fetch: fake.fetch, env: {} })
+  const tool = defineHyperliquidRead({ fetch: fake.fetch, env: {}, now: () => fake.now })
   const call = (method: string, args: Record<string, unknown> = {}) =>
     invoke(tool, { method, network: "mainnet", ...args }, CTX)
   return {
@@ -35,10 +39,15 @@ export function readRig() {
     tool,
     call,
     venue: (network: HyperliquidNetworkKey = "mainnet") =>
-      new Venue(hyperliquidNetwork(network), { fetch: fake.fetch, env: {} }),
+      new Venue(hyperliquidNetwork(network), { fetch: fake.fetch, env: {}, now: () => fake.now }),
     markets: async (args: Record<string, unknown> = {}): Promise<MarketsResult> =>
       (await call("markets", args)).markets!,
     spots: async (args: Record<string, unknown> = {}): Promise<SpotsResult> => (await call("spots", args)).spots!,
+    book: async (args: Record<string, unknown> = {}): Promise<BookResult> => (await call("book", args)).book!,
+    candles: async (args: Record<string, unknown> = {}): Promise<CandlesResult> =>
+      (await call("candles", args)).candles!,
+    funding: async (args: Record<string, unknown> = {}): Promise<FundingResult> =>
+      (await call("funding", args)).funding!,
   }
 }
 

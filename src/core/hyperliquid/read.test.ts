@@ -40,7 +40,7 @@ describe("web3HyperliquidRead", () => {
     expect(schema.required).toEqual(expect.arrayContaining(["method", "network"]))
     expect(schema.properties.network?.enum).toEqual(["mainnet", "testnet"])
     expect(schema.properties.network?.default).toBeUndefined()
-    expect(schema.properties.method?.enum).toEqual(["dexs", "markets", "spots"])
+    expect(schema.properties.method?.enum).toEqual(["dexs", "markets", "spots", "book", "candles", "funding"])
   })
 
   test("its description says how a coin is named, that a ticker resolves only on exact names and that figures are the venue's at the time of the read", () => {
@@ -66,7 +66,7 @@ describe("web3HyperliquidRead", () => {
     )
     expect(schema.required).not.toEqual(expect.arrayContaining(["dex", "coin", "quote", "sort", "limit"]))
     expect(schema.properties.sort?.enum).toEqual(["volume", "open_interest", "funding", "change", "name"])
-    expect(schema.properties.limit).toMatchObject({ minimum: 1, maximum: 100 })
+    expect(schema.properties.limit).toMatchObject({ minimum: 1, maximum: 500 })
   })
 })
 
@@ -88,7 +88,7 @@ describe("web3HyperliquidRead arguments", () => {
   test("an unknown method or a field of no method is refused", async () => {
     const { fetch, tool } = silentTool()
 
-    await expect(invoke(tool, { method: "book", network: "mainnet" }, CTX)).rejects.toMatchObject({
+    await expect(invoke(tool, { method: "trades", network: "mainnet" }, CTX)).rejects.toMatchObject({
       code: "invalid_argument",
     })
     await expect(invoke(tool, { method: "dexs", network: "mainnet", chain: "solana" }, CTX)).rejects.toMatchObject({

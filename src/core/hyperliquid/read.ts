@@ -2,32 +2,69 @@ import { z } from "zod"
 import { HYPERLIQUID_NETWORK_KEYS, hyperliquidNetwork } from "../chains/hyperliquid"
 import { ToolError } from "../errors"
 import { defineTool, type ToolContext, type ToolSpec } from "../tool"
+import { readBook, DEFAULT_LEVELS, MAX_LEVELS, MAX_SIG_FIGS, MIN_SIG_FIGS } from "./read.book"
+import { bookSchema } from "./read.book.schema"
+import { readCandles } from "./read.candles"
+import { candlesSchema } from "./read.candles.schema"
+import { INTERVALS, KEPT_CANDLES } from "./read.candles.window"
 import { readDexs } from "./read.dexs"
 import { dexsSchema } from "./read.dexs.schema"
+import { readFunding } from "./read.funding"
+import { fundingSchema } from "./read.funding.schema"
 import { readMarkets } from "./read.markets"
 import { marketsSchema } from "./read.markets.schema"
 import { DEFAULT_LIMIT, DEFAULT_SORT, MAX_LIMIT, SORTS } from "./read.sort"
 import { readSpots } from "./read.spots"
 import { SPOT_SORTS, spotsSchema } from "./read.spots.schema"
+import { PAGE_DEFAULT_LIMIT, PAGE_MAX_LIMIT } from "./read.window"
 import { Venue, type VenueDeps } from "./venue"
+import { BOOK_SIDE_CAP } from "./venue.book"
 
-const METHODS = ["dexs", "markets", "spots"] as const
+const METHODS = ["dexs", "markets", "spots", "book", "candles", "funding"] as const
+
+type Method = (typeof METHODS)[number]
 
 /** Every field a method may take besides `method`. */
-const METHOD_FIELDS = ["network", "dex", "coin", "quote", "sort", "limit"] as const
+const METHOD_FIELDS = [
+  "network",
+  "dex",
+  "coin",
+  "quote",
+  "sort",
+  "limit",
+  "levels",
+  "sig_figs",
+  "interval",
+  "start",
+  "end",
+  "cursor",
+] as const
+
+type MethodField = (typeof METHOD_FIELDS)[number]
 
 /** The fields each method takes besides `method`; a field of another method is refused. */
-const METHOD_KEYS: Readonly<Record<(typeof METHODS)[number], readonly (typeof METHOD_FIELDS)[number][]>> = {
+const METHOD_KEYS: Readonly<Record<Method, readonly MethodField[]>> = {
   dexs: ["network"],
   markets: ["network", "dex", "coin", "sort", "limit"],
   spots: ["network", "coin", "quote", "sort", "limit"],
+  book: ["network", "dex", "coin", "levels", "sig_figs"],
+  candles: ["network", "dex", "coin", "interval", "start", "end", "limit", "cursor"],
+  funding: ["network", "dex", "coin", "start", "end", "limit", "cursor"],
+}
+
+/** The most a `limit` may ask for in each method that takes one; the schema allows the largest, each method its own. */
+const LIMIT_MAX: Readonly<Partial<Record<Method, number>>> = {
+  markets: MAX_LIMIT,
+  spots: MAX_LIMIT,
+  candles: PAGE_MAX_LIMIT,
+  funding: PAGE_MAX_LIMIT,
 }
 
 const input = z.object({
   method: z
     .enum(METHODS)
     .describe(
-      '"dexs" lists the venue\'s perp dexs (its own and the builders\') with their deployers, collateral tokens and market counts. "markets" lists the perp markets of one dex with their prices, volumes, open interest and funding. "spots" lists the spot pairs with their tokens and figures.',
+      '"dexs" lists the venue\'s perp dexs (its own and the builders\') with their deployers, collateral tokens and market counts. "markets" lists the perp markets of one dex with their prices, volumes, open interest and funding. "spots" lists the spot pairs with their tokens and figures. "book" reads one market\'s order book. "candles" reads a page of one market\'s candles. "funding" reads a page of one perp\'s hourly funding history.',
     ),
   network: z
     .enum(HYPERLIQUID_NETWORK_KEYS)
@@ -39,14 +76,14 @@ const input = z.object({
     .min(1)
     .optional()
     .describe(
-      "markets: a builder dex's name (`xyz`), exactly as method dexs lists it; left out, the venue's own dex. With a bare `coin` it makes `<dex>:<COIN>`.",
+      "markets, book, candles, funding: a builder dex's name (`xyz`), exactly as method dexs lists it; left out, the venue's own dex. With a bare `coin` it makes `<dex>:<COIN>`.",
     ),
   coin: z
     .string()
     .min(1)
     .optional()
     .describe(
-      "markets: one perp market, named as the venue names it (`BTC`, `xyz:GOLD`, or `GOLD` with `dex`); a delisted one is returned too. spots: one pair, `BASE/QUOTE` by its tokens' exact names, case included (`PURR/USDC`), or `@N` by its index (`@0` is the pair the venue calls PURR/USDC); a bare ticker is refused with candidates. Takes no sort, limit or quote.",
+      "markets: one perp market, named as the venue names it (`BTC`, `xyz:GOLD`, or `GOLD` with `dex`); a delisted one is returned too. spots: one pair, `BASE/QUOTE` by its tokens' exact names, case included (`PURR/USDC`), or `@N` by its index (`@0` is the pair the venue calls PURR/USDC); a bare ticker is refused with candidates. Takes no sort, limit or quote. book, candles: required; a perp named as for markets or a spot pair named as for spots (with no `dex`). funding: required; a perp named as for markets.",
     ),
   quote: z
     .string()
@@ -65,10 +102,53 @@ const input = z.object({
     .number()
     .int()
     .min(1)
-    .max(MAX_LIMIT)
+    .max(PAGE_MAX_LIMIT)
     .optional()
     .describe(
-      `markets, spots: the most entries listed (default ${DEFAULT_LIMIT}, at most ${MAX_LIMIT}); the rest is counted as omitted.`,
+      `markets, spots: the most entries listed (default ${DEFAULT_LIMIT}, at most ${MAX_LIMIT}); the rest is counted as omitted. candles, funding: the most rows a page holds (default ${PAGE_DEFAULT_LIMIT}, at most ${PAGE_MAX_LIMIT}); \`next_cursor\` continues with the rows before it.`,
+    ),
+  levels: z
+    .number()
+    .int()
+    .min(1)
+    .max(MAX_LEVELS)
+    .optional()
+    .describe(
+      `book: the most price levels shown on each side (default ${DEFAULT_LEVELS}, at most ${MAX_LEVELS}, which is all the venue gives); the rest is counted as omitted.`,
+    ),
+  sig_figs: z
+    .number()
+    .int()
+    .min(MIN_SIG_FIGS)
+    .max(MAX_SIG_FIGS)
+    .optional()
+    .describe(
+      `book: merge price levels to this many significant figures (${MIN_SIG_FIGS} to ${MAX_SIG_FIGS}) to see deeper into the book; left out, levels have the venue's full precision.`,
+    ),
+  interval: z
+    .enum(INTERVALS)
+    .optional()
+    .describe(`candles: the length of a candle, one of ${INTERVALS.join(", ")} (\`1M\` is a month); required.`),
+  start: z
+    .string()
+    .min(1)
+    .optional()
+    .describe(
+      "candles, funding: where the window starts, an ISO 8601 date (`2026-12-01`, midnight UTC) or date-time with a zone (`2026-12-01T06:30:00Z`, `2026-12-01T15:30:00+09:00`); never a bare number. Left out, the window is one page before `end`.",
+    ),
+  end: z
+    .string()
+    .min(1)
+    .optional()
+    .describe(
+      "candles, funding: where the window ends, in the form of `start`; left out, now. Not with `cursor`, which holds it.",
+    ),
+  cursor: z
+    .string()
+    .min(1)
+    .optional()
+    .describe(
+      "candles, funding: the `next_cursor` of the last result, to read the page before it; pass it with the same arguments, `end` left out. One made for another method, network, coin, interval or window is refused.",
     ),
 })
 
@@ -76,10 +156,30 @@ const output = z.object({
   dexs: dexsSchema.optional().describe("dexs: the venue's perp dexs, in its order."),
   markets: marketsSchema.optional().describe("markets: the perp markets of one dex, with their figures."),
   spots: spotsSchema.optional().describe("spots: the spot pairs, with their tokens and figures."),
+  book: bookSchema.optional().describe("book: one market's order book, with its best prices, spread and depth."),
+  candles: candlesSchema.optional().describe("candles: a page of one market's candles, with its summary."),
+  funding: fundingSchema.optional().describe("funding: a page of one perp's hourly funding rows, with its summary."),
 })
 
+type Args = z.output<typeof input>
+
+/** The value of a field the method needs, or `invalid_argument` saying which. */
+function required<K extends MethodField>(args: Args, key: K): NonNullable<Args[K]> {
+  const value = args[key]
+  if (value === undefined) throw new ToolError("invalid_argument", `Method "${args.method}" needs \`${key}\`.`)
+  return value as NonNullable<Args[K]>
+}
+
+/** Refuses a `limit` above what the method allows: the schema allows the most of any method. */
+function assertLimit(args: Args): void {
+  const max = LIMIT_MAX[args.method]
+  if (args.limit !== undefined && max !== undefined && args.limit > max) {
+    throw new ToolError("invalid_argument", `Method "${args.method}" takes a \`limit\` of 1 to ${max}.`)
+  }
+}
+
 /** Refuses, as `invalid_argument`, a field the method does not take. */
-function assertAcceptedKeys(args: z.output<typeof input>): void {
+function assertAcceptedKeys(args: Args): void {
   const accepted = METHOD_KEYS[args.method]
   for (const key of METHOD_FIELDS) {
     if (args[key] !== undefined && !accepted.includes(key)) {
@@ -89,7 +189,7 @@ function assertAcceptedKeys(args: z.output<typeof input>): void {
 }
 
 /** The venue a call reads: the network it names, with the call's cancellation and the injected `fetch` and environment. */
-function venueFor(args: z.output<typeof input>, ctx: ToolContext, deps: VenueDeps): Venue {
+function venueFor(args: Args, ctx: ToolContext, deps: VenueDeps): Venue {
   return new Venue(hyperliquidNetwork(args.network), { ...deps, signal: ctx.signal })
 }
 
@@ -102,6 +202,9 @@ export function defineHyperliquidRead(deps: VenueDeps = {}): ToolSpec<typeof inp
       "Read Hyperliquid: 'dexs' (network) lists the venue's perp dexs in its order, the venue's own and the builders' that anyone deployed, each with its index, name, deployer, oracle updater and fee recipient, the collateral token its margin is held in, how many markets it lists (and how many of those are delisted) and the asset id of its first market.",
       "'markets' (network, optional dex, coin, sort, limit) lists the perp markets of the venue's own dex or of the builder dex `dex` names, by volume unless sorted otherwise and capped at `limit`, each with its asset id, size and price decimals, leverage, margin mode, mark, mid, oracle and previous-day prices, 24h change, volumes, open interest, the current hourly funding rate and its annualized figure, premium and impact prices; delisted markets are counted and listed only when `coin` names one.",
       "'spots' (network, optional coin, quote, sort, limit) lists the spot pairs, by volume unless sorted otherwise and capped at `limit`, each with its asset id, its base and quote tokens (index, id, decimals, EVM contract) and its figures, which are null where the venue gave none.",
+      `'book' (network, coin, optional dex, levels, sig_figs) reads one market's order book: the best ${DEFAULT_LEVELS} (or \`levels\`) bids and asks with their sizes and order counts, the best prices, mid, spread in basis points and the depth of what is shown. The venue shows at most ${BOOK_SIDE_CAP} levels a side, so a side that has ${BOOK_SIDE_CAP} goes deeper than any read sees (the result says so); \`sig_figs\` merges price levels to see further.`,
+      `'candles' (network, coin, interval, optional dex, start, end, limit, cursor) reads one market's candles at \`interval\` as compact rows, a page at a time: the newest \`limit\` (default ${PAGE_DEFAULT_LIMIT}, at most ${PAGE_MAX_LIMIT}) of the window, oldest first, with a summary of the page and whether the last candle is still forming. \`next_cursor\` continues with the candles before the page, down to \`start\`; reading a whole window is following it until it is null. The window ends now and starts one page before, unless \`start\` and \`end\` say otherwise; they are ISO 8601 dates or date-times with a zone, never a bare number. A page is one data request, or two when it hits a gap in a thin market. The venue keeps only the newest ${KEPT_CANDLES} candles of an interval: a window that starts before about that many intervals ago is still asked for, and the result says that candles before that time cannot be read (\`not_read\`) and suggests a longer interval.`,
+      "'funding' (network, coin, optional dex, start, end, limit, cursor) reads a perp's hourly funding rows the same way, a page at a time, with a summary of the page: the mean rate, that rate annualized (what the page's hours averaged, not a forecast), the share of positive hours and the rates summed (positive is paid by longs). A spot pair has no funding.",
       "A perp coin is named as the venue names it (`BTC`; `xyz:GOLD` on a builder dex, or `GOLD` with `dex` `xyz`); a spot pair is `BASE/QUOTE` by its tokens' exact names, case included, or `@N` by its index. A token's name alone identifies no token, so a ticker resolves only on exact names, and a bare ticker or a name that differs in case is refused with candidates to choose from, never picked for you. Figures are the venue's at the time of the read.",
       "Every call names its network by key (mainnet or testnet); none has a default. A testnet's figures say nothing about mainnet.",
       "The venue allows a limited number of requests a minute per IP, and a refusal says so: wait before reading again.",
@@ -113,6 +216,7 @@ export function defineHyperliquidRead(deps: VenueDeps = {}): ToolSpec<typeof inp
     output,
     async execute(args, ctx) {
       assertAcceptedKeys(args)
+      assertLimit(args)
       const venue = venueFor(args, ctx, deps)
       switch (args.method) {
         case "dexs":
@@ -121,6 +225,18 @@ export function defineHyperliquidRead(deps: VenueDeps = {}): ToolSpec<typeof inp
           return { markets: await readMarkets(venue, args) }
         case "spots":
           return { spots: await readSpots(venue, args) }
+        case "book":
+          return { book: await readBook(venue, { ...args, coin: required(args, "coin") }) }
+        case "candles":
+          return {
+            candles: await readCandles(venue, {
+              ...args,
+              coin: required(args, "coin"),
+              interval: required(args, "interval"),
+            }),
+          }
+        case "funding":
+          return { funding: await readFunding(venue, { ...args, coin: required(args, "coin") }) }
       }
     },
   })
