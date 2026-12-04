@@ -7,12 +7,12 @@ import { PAYMENT_COLUMNS, type PaymentsResult } from "./read.payments.schema"
 import { historyFields, historyWindow, isoExact, readForward } from "./read.history"
 import { SUMMARY_LIST_CAP } from "./read.history.schema"
 import { byText, capped } from "./read.sort"
-import { DAY_MS, PAGE_DEFAULT_LIMIT } from "./read.window"
+import { DAY_MS, PAGE_DEFAULT_LIMIT, type Bounds } from "./read.window"
 import { resolveMarket } from "./resolve"
 import { cutText } from "./text"
 import { decimalOf } from "./venue.decimal"
 import { paymentsAnswer, type PaymentAnswer } from "./venue.history"
-import type { Venue } from "./venue"
+import type { InfoRequest, Venue } from "./venue"
 
 /** The arguments `payments` takes besides the network, as the tool checked their shapes. */
 export type PaymentsParams = {
@@ -23,6 +23,11 @@ export type PaymentsParams = {
   end?: string
   limit?: number
   cursor?: string
+}
+
+/** The request for the funding payments of the window from `bounds`, both ends inclusive. */
+export function fundingRequestOf(user: string, bounds: Bounds): InfoRequest {
+  return { type: "userFunding", user, startTime: bounds.from, endTime: bounds.to }
 }
 
 type ByCoin = NonNullable<PaymentsResult["summary"]>["by_coin"]
@@ -52,15 +57,22 @@ function byCoin(payments: readonly PaymentAnswer[]): { shown: ByCoin; omitted: n
   }
 }
 
-function summaryOf(payments: readonly PaymentAnswer[]): PaymentsResult["summary"] {
-  if (payments.length === 0) return null
+/** The payments counted and their amounts summed, exact: the net, what the account paid (below 0) and what it received. */
+export function fundingSums(payments: readonly PaymentAnswer[]) {
   const amounts = payments.map(({ delta }) => decimalOf(delta.usdc))
-  const coins = byCoin(payments)
   return {
     payments: payments.length,
     net: formatExact(sum(amounts)),
     paid: formatExact(sum(amounts.filter((amount) => amount.units < 0n))),
     received: formatExact(sum(amounts.filter((amount) => amount.units > 0n))),
+  }
+}
+
+function summaryOf(payments: readonly PaymentAnswer[]): PaymentsResult["summary"] {
+  if (payments.length === 0) return null
+  const coins = byCoin(payments)
+  return {
+    ...fundingSums(payments),
     by_coin: coins.shown,
     by_coin_omitted: coins.omitted,
   }
@@ -101,12 +113,7 @@ export async function readPayments(venue: Venue, params: PaymentsParams): Promis
     cursor,
     limit: params.limit ?? PAGE_DEFAULT_LIMIT,
     belongs: { method: "payments", network, address: user, coin, aggregate: false },
-    fetch: (bounds) =>
-      venue.info(
-        { type: "userFunding", user, startTime: bounds.from, endTime: bounds.to },
-        paymentsAnswer,
-        ANSWER.payments,
-      ),
+    fetch: (bounds) => venue.info(fundingRequestOf(user, bounds), paymentsAnswer, ANSWER.payments),
     keep: coin === null ? undefined : ({ delta }) => delta.coin === coin,
   })
   return {

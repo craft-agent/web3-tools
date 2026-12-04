@@ -5,7 +5,7 @@ import { ANSWER } from "./listing.shared"
 import { FILL_COLUMNS, type FillsResult } from "./read.fills.schema"
 import { extrasOf, fillRow, summaryOf } from "./read.fills.view"
 import { historyFields, historyWindow, pageOf, readForward, type HistoryBelongs } from "./read.history"
-import { DAY_MS, PAGE_DEFAULT_LIMIT } from "./read.window"
+import { DAY_MS, PAGE_DEFAULT_LIMIT, type Bounds } from "./read.window"
 import { resolveMarket } from "./resolve"
 import { FILLS_KEPT, FILLS_RESPONSE_CAP, fillsAnswer, type FillAnswer } from "./venue.fills"
 import type { InfoRequest, Venue } from "./venue"
@@ -23,7 +23,7 @@ export type FillsParams = {
 }
 
 /** Said on every result: the venue serves a bounded history, so an old window reads as an empty one. */
-const KEPT_NOTE = `The venue serves only an account's newest ${FILLS_KEPT} fills, so a window that reaches before them reads as if it had none.`
+export const KEPT_NOTE = `The venue serves only an account's newest ${FILLS_KEPT} fills, so a window that reaches before them reads as if it had none.`
 
 const NEWEST_NOTE = "These are the account's newest fills; `start` reads a window further back."
 
@@ -75,7 +75,7 @@ function resultOf(built: Built): FillsResult {
 }
 
 /** The request for fills: the newest ones, or those of the window from `bounds`; `aggregateByTime` only when asked for. */
-function requestOf(user: string, aggregate: boolean, bounds: { from: number; to: number } | null): InfoRequest {
+export function requestOf(user: string, aggregate: boolean, bounds: Bounds | null): InfoRequest {
   const merge: Record<string, JsonValue> = aggregate ? { aggregateByTime: true } : {}
   return bounds === null
     ? { type: "userFills", user, ...merge }

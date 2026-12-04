@@ -743,6 +743,14 @@ and every entry point checks them the same way.
   an older window with nothing, as it does where there were no fills: every
   result of fills says so, and a window's first page never claims the stretch
   before its first row was empty.
+- **A review of an account sums facts and adds no finding.** What an account
+  did over a window is its fills, its fees by token, its closed PnL and the
+  funding it paid and received itself, by market: no threshold, score or advice,
+  since a threshold is an opinion the tool would have to defend and a reader
+  takes a finding for the venue's. Nothing is converted between tokens: a net
+  is given only where one token holds every part of it, and totals across
+  tokens are named as such. A review reads a fixed number of requests of each
+  series, and says how far it read when that was not the window's end.
 - **An answer of the wrong shape is an error, never an empty list.** Every
   answer is checked against the shape the read uses; one that does not fit
   (a missing or mistyped field that is used, `null` where a listing belongs) is

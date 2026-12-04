@@ -65,10 +65,14 @@ const extraSchema = z.object({
       liquidated_user: z
         .string()
         .nullable()
-        .describe("The liquidated account, in EIP-55 form; null when the venue gave none."),
+        .describe(
+          "The liquidated account, in EIP-55 form; null when the venue gave none. It may be another account than the address read: the fill can be one against that account's liquidation.",
+        ),
     })
     .optional()
-    .describe("Present when the fill is part of a liquidation."),
+    .describe(
+      "Present when the fill is part of a liquidation, of this account or of another one it traded against (`liquidated_user` says whose).",
+    ),
   twap_id: z.number().int().optional().describe("Present when the fill belongs to a TWAP order: its id."),
 })
 
