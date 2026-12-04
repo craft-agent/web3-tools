@@ -61,6 +61,51 @@ export function percentChange(now: Decimal, prev: Decimal, fractionDigits: numbe
   return { units, scale: fractionDigits }
 }
 
+/** The sum of two decimals, exact. */
+export function add(a: Decimal, b: Decimal): Decimal {
+  const aligned = align(a, b)
+  return { units: aligned.a + aligned.b, scale: aligned.scale }
+}
+
+/** The sum of `values`, exact; 0 for none. */
+export function sum(values: readonly Decimal[]): Decimal {
+  return values.reduce(add, { units: 0n, scale: 0 })
+}
+
+/** `a − b`, exact. */
+export function subtract(a: Decimal, b: Decimal): Decimal {
+  const aligned = align(a, b)
+  return { units: aligned.a - aligned.b, scale: aligned.scale }
+}
+
+/** Half of `value`, exact: one more fraction digit than `value` has. */
+export function halve(value: Decimal): Decimal {
+  return { units: value.units * 5n, scale: value.scale + 1 }
+}
+
+/**
+ * `numerator ÷ denominator × factor`, rounded half away from zero to `fractionDigits` fraction digits; `null` when
+ * `denominator` is 0.
+ */
+export function ratio(
+  numerator: Decimal,
+  denominator: Decimal,
+  factor: bigint,
+  fractionDigits: number,
+): Decimal | null {
+  if (denominator.units === 0n) return null
+  const top = numerator.units * pow10(denominator.scale) * factor * pow10(fractionDigits)
+  return { units: divideRounded(top, denominator.units * pow10(numerator.scale)), scale: fractionDigits }
+}
+
+/** `value ÷ divisor`, rounded half away from zero to `fractionDigits` fraction digits; `divisor` is a whole number above 0. */
+export function divideByWhole(value: Decimal, divisor: bigint, fractionDigits: number): Decimal {
+  return {
+    units: divideRounded(value.units * pow10(fractionDigits), divisor * pow10(value.scale)),
+    scale: fractionDigits,
+  }
+}
+
 /** The absolute value. */
 export function absolute(value: Decimal): Decimal {
   return value.units < 0n ? { units: -value.units, scale: value.scale } : value
@@ -71,6 +116,11 @@ export function compareDecimals(a: Decimal, b: Decimal): number {
   const aligned = align(a, b)
   if (aligned.a === aligned.b) return 0
   return aligned.a < aligned.b ? -1 : 1
+}
+
+/** `value` as a plain decimal string with every digit it has, without trailing zeros: the exact value, never rounded. */
+export function formatExact(value: Decimal): string {
+  return formatDecimal(value, value.scale)
 }
 
 /**
