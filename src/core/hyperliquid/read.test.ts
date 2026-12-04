@@ -49,6 +49,10 @@ describe("web3HyperliquidRead", () => {
       "funding",
       "account",
       "orders",
+      "fills",
+      "payments",
+      "ledger",
+      "performance",
     ])
   })
 

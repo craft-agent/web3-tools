@@ -1,187 +1,38 @@
 import { z } from "zod"
-import { HYPERLIQUID_NETWORK_KEYS, hyperliquidNetwork } from "../chains/hyperliquid"
+import { hyperliquidNetwork } from "../chains/hyperliquid"
 import { ToolError } from "../errors"
 import { defineTool, type ToolContext, type ToolSpec } from "../tool"
 import { readAccount } from "./read.account"
 import { MAX_BUILDER_DEXS, accountSchema } from "./read.account.schema"
-import { readBook, DEFAULT_LEVELS, MAX_LEVELS, MAX_SIG_FIGS, MIN_SIG_FIGS } from "./read.book"
+import { readBook, DEFAULT_LEVELS } from "./read.book"
 import { bookSchema } from "./read.book.schema"
 import { readCandles } from "./read.candles"
 import { candlesSchema } from "./read.candles.schema"
-import { INTERVALS, KEPT_CANDLES } from "./read.candles.window"
+import { KEPT_CANDLES } from "./read.candles.window"
 import { readDexs } from "./read.dexs"
 import { dexsSchema } from "./read.dexs.schema"
+import { readFills } from "./read.fills"
+import { fillsSchema } from "./read.fills.schema"
 import { readFunding } from "./read.funding"
 import { fundingSchema } from "./read.funding.schema"
+import { LIMIT_MAX, METHOD_FIELDS, METHOD_KEYS, input, type Args, type MethodField } from "./read.input"
+import { readLedger } from "./read.ledger"
+import { LEDGER_DEFAULT_LIMIT, LEDGER_MAX_LIMIT, ledgerSchema } from "./read.ledger.schema"
 import { readMarkets } from "./read.markets"
 import { marketsSchema } from "./read.markets.schema"
 import { readOrders } from "./read.orders"
 import { ORDERS_DEFAULT_LIMIT, ORDERS_MAX_LIMIT, ordersSchema } from "./read.orders.schema"
-import { DEFAULT_LIMIT, DEFAULT_SORT, MAX_LIMIT, SORTS } from "./read.sort"
+import { readPayments } from "./read.payments"
+import { paymentsSchema } from "./read.payments.schema"
+import { readPerformance } from "./read.performance"
+import { HISTORY_ROWS_CAP, performanceSchema } from "./read.performance.schema"
 import { readSpots } from "./read.spots"
-import { SPOT_SORTS, spotsSchema } from "./read.spots.schema"
+import { spotsSchema } from "./read.spots.schema"
 import { PAGE_DEFAULT_LIMIT, PAGE_MAX_LIMIT } from "./read.window"
 import { Venue, type VenueDeps } from "./venue"
 import { BOOK_SIDE_CAP } from "./venue.book"
+import { FILLS_KEPT } from "./venue.fills"
 import { HISTORICAL_ORDERS_CAP } from "./venue.orders"
-
-const METHODS = ["dexs", "markets", "spots", "book", "candles", "funding", "account", "orders"] as const
-
-type Method = (typeof METHODS)[number]
-
-/** Every field a method may take besides `method`. */
-const METHOD_FIELDS = [
-  "network",
-  "dex",
-  "coin",
-  "quote",
-  "sort",
-  "limit",
-  "levels",
-  "sig_figs",
-  "interval",
-  "start",
-  "end",
-  "cursor",
-  "address",
-  "order",
-  "history",
-] as const
-
-type MethodField = (typeof METHOD_FIELDS)[number]
-
-/** The fields each method takes besides `method`; a field of another method is refused. */
-const METHOD_KEYS: Readonly<Record<Method, readonly MethodField[]>> = {
-  dexs: ["network"],
-  markets: ["network", "dex", "coin", "sort", "limit"],
-  spots: ["network", "coin", "quote", "sort", "limit"],
-  book: ["network", "dex", "coin", "levels", "sig_figs"],
-  candles: ["network", "dex", "coin", "interval", "start", "end", "limit", "cursor"],
-  funding: ["network", "dex", "coin", "start", "end", "limit", "cursor"],
-  account: ["network", "address", "dex"],
-  orders: ["network", "address", "dex", "order", "history", "limit"],
-}
-
-/** The most a `limit` may ask for in each method that takes one; the schema allows the largest, each method its own. */
-const LIMIT_MAX: Readonly<Partial<Record<Method, number>>> = {
-  markets: MAX_LIMIT,
-  spots: MAX_LIMIT,
-  candles: PAGE_MAX_LIMIT,
-  funding: PAGE_MAX_LIMIT,
-  orders: ORDERS_MAX_LIMIT,
-}
-
-const input = z.object({
-  method: z
-    .enum(METHODS)
-    .describe(
-      '"dexs" lists the venue\'s perp dexs (its own and the builders\') with their deployers, collateral tokens and market counts. "markets" lists the perp markets of one dex with their prices, volumes, open interest and funding. "spots" lists the spot pairs with their tokens and figures. "book" reads one market\'s order book. "candles" reads a page of one market\'s candles. "funding" reads a page of one perp\'s hourly funding history. "account" reads one address\'s role, fee rates, spot balances and perp state. "orders" reads one address\'s open orders, one order by its id, or its order history (a row for each status an order reached).',
-    ),
-  network: z
-    .enum(HYPERLIQUID_NETWORK_KEYS)
-    .describe(
-      "Every method: the venue's network, by its key; there is no default. A testnet's figures say nothing about mainnet.",
-    ),
-  dex: z
-    .string()
-    .min(1)
-    .optional()
-    .describe(
-      `markets, book, candles, funding: a builder dex's name (\`xyz\`), exactly as method dexs lists it; left out, the venue's own dex. With a bare \`coin\` it makes \`<dex>:<COIN>\`. account: read the perp state of only this builder dex beside the venue's own; left out, the builder dexs are read up to ${MAX_BUILDER_DEXS} a call. orders: the builder dex whose open orders are read; left out, the venue's own dex's (which hold the spot orders). Not with \`order\` or \`history\`.`,
-    ),
-  coin: z
-    .string()
-    .min(1)
-    .optional()
-    .describe(
-      "markets: one perp market, named as the venue names it (`BTC`, `xyz:GOLD`, or `GOLD` with `dex`); a delisted one is returned too. spots: one pair, `BASE/QUOTE` by its tokens' exact names, case included (`PURR/USDC`), or `@N` by its index (`@0` is the pair the venue calls PURR/USDC); a bare ticker is refused with candidates. Takes no sort, limit or quote. book, candles: required; a perp named as for markets or a spot pair named as for spots (with no `dex`). funding: required; a perp named as for markets.",
-    ),
-  quote: z
-    .string()
-    .min(1)
-    .optional()
-    .describe(
-      "spots: keep the pairs whose quote token is named exactly this (`USDC`); a name alone identifies no token.",
-    ),
-  sort: z
-    .enum(SORTS)
-    .optional()
-    .describe(
-      `markets: ${SORTS.join(", ")} (default ${DEFAULT_SORT}); volume is the notional 24h volume, open_interest the open interest times mark, funding and change the largest absolute value first, name A to Z. spots: ${SPOT_SORTS.join(", ")} (default ${DEFAULT_SORT}); open_interest and funding are refused.`,
-    ),
-  limit: z
-    .number()
-    .int()
-    .min(1)
-    .max(PAGE_MAX_LIMIT)
-    .optional()
-    .describe(
-      `markets, spots: the most entries listed (default ${DEFAULT_LIMIT}, at most ${MAX_LIMIT}); the rest is counted as omitted. candles, funding: the most rows a page holds (default ${PAGE_DEFAULT_LIMIT}, at most ${PAGE_MAX_LIMIT}); \`next_cursor\` continues with the rows before it. orders: the most open orders or history rows listed (default ${ORDERS_DEFAULT_LIMIT}, at most ${ORDERS_MAX_LIMIT}); the rest is counted as omitted. Not with \`order\`.`,
-    ),
-  levels: z
-    .number()
-    .int()
-    .min(1)
-    .max(MAX_LEVELS)
-    .optional()
-    .describe(
-      `book: the most price levels shown on each side (default ${DEFAULT_LEVELS}, at most ${MAX_LEVELS}, which is all the venue gives); the rest is counted as omitted.`,
-    ),
-  sig_figs: z
-    .number()
-    .int()
-    .min(MIN_SIG_FIGS)
-    .max(MAX_SIG_FIGS)
-    .optional()
-    .describe(
-      `book: merge price levels to this many significant figures (${MIN_SIG_FIGS} to ${MAX_SIG_FIGS}) to see deeper into the book; left out, levels have the venue's full precision.`,
-    ),
-  interval: z
-    .enum(INTERVALS)
-    .optional()
-    .describe(`candles: the length of a candle, one of ${INTERVALS.join(", ")} (\`1M\` is a month); required.`),
-  start: z
-    .string()
-    .min(1)
-    .optional()
-    .describe(
-      "candles, funding: where the window starts, an ISO 8601 date (`2026-12-01`, midnight UTC) or date-time with a zone (`2026-12-01T06:30:00Z`, `2026-12-01T15:30:00+09:00`); never a bare number. Left out, the window is one page before `end`.",
-    ),
-  end: z
-    .string()
-    .min(1)
-    .optional()
-    .describe(
-      "candles, funding: where the window ends, in the form of `start`; left out, now. Not with `cursor`, which holds it.",
-    ),
-  cursor: z
-    .string()
-    .min(1)
-    .optional()
-    .describe(
-      "candles, funding: the `next_cursor` of the last result, to read the page before it; pass it with the same arguments, `end` left out. One made for another method, network, coin, interval or window is refused.",
-    ),
-  address: z
-    .string()
-    .min(1)
-    .optional()
-    .describe(
-      "account, orders: required; the account's EVM address, `0x` and 40 hex digits. All lower or all upper case is taken as it is; mixed case must carry its EIP-55 checksum. Returned in EIP-55 form. An address the venue has never seen, and an agent wallet's, read as empty, not as an error.",
-    ),
-  order: z
-    .string()
-    .min(1)
-    .optional()
-    .describe(
-      "orders: read this one order: the digits of its order id, or `0x` and 32 hex digits of its client order id. The venue drops ended orders after a while, so an order it no longer knows reads as not found. Not with `dex`, `limit` or `history`.",
-    ),
-  history: z
-    .boolean()
-    .optional()
-    .describe(
-      "orders: read the order history instead of the open orders: the venue's newest rows, one for each status an order reached (so an order appears once per status, and the newest row of an `oid` is where it stands). Not with `dex` or `order`.",
-    ),
-})
 
 const output = z.object({
   dexs: dexsSchema.optional().describe("dexs: the venue's perp dexs, in its order."),
@@ -198,9 +49,19 @@ const output = z.object({
     .describe(
       "orders: an address's open orders (`view` open), one order (`order`) or its order history (`history`: one row for each status an order reached).",
     ),
+  fills: fillsSchema
+    .optional()
+    .describe("fills: the newest fills of an address, or a page of a window of them, with its summary."),
+  payments: paymentsSchema
+    .optional()
+    .describe("payments: a page of the funding an address paid and received, with its summary."),
+  ledger: ledgerSchema
+    .optional()
+    .describe("ledger: a page of what moved an address's funds outside trading, with its summary."),
+  performance: performanceSchema
+    .optional()
+    .describe("performance: an address's account value and PnL by period, and one period's history."),
 })
-
-type Args = z.output<typeof input>
 
 /** The value of a field the method needs, or `invalid_argument` saying which. */
 function required<K extends MethodField>(args: Args, key: K): NonNullable<Args[K]> {
@@ -246,6 +107,10 @@ export function defineHyperliquidRead(deps: VenueDeps = {}): ToolSpec<typeof inp
       "'funding' (network, coin, optional dex, start, end, limit, cursor) reads a perp's hourly funding rows the same way, a page at a time, with a summary of the page: the mean rate, that rate annualized (what the page's hours averaged, not a forecast), the share of positive hours and the rates summed (positive is paid by longs). A spot pair has no funding.",
       `'account' (network, address, optional dex) reads one address's account: what the address is to the venue (a user, an agent wallet, a vault, a sub-account, or an address the venue has never seen), whether the account is unified, its fee rates and recent volume, its spot balances and the perp state of the venue's own dex and of the builder dexs (account value, margin used and each position with its side, size, entry, profit, leverage, liquidation price and funding). A unified account keeps one balance for spot and every perp dex, which is its spot balances, and no dex's account value is given. It reads every builder dex up to ${MAX_BUILDER_DEXS} a call, a few at a time, and names the dexs and the parts it could not read or did not ask; it costs about an eighth of a minute's request budget, so it is not for polling. Staking, vaults and sub-accounts are not read.`,
       `'orders' (network, address, then nothing more or \`dex\`, or \`order\`, or \`history\`; optional limit) reads an address's orders in one of three forms. Open orders (the default) are those of the venue's own dex, which hold the spot orders too, or of the builder dex \`dex\` names, at most \`limit\` (default ${ORDERS_DEFAULT_LIMIT}, at most ${ORDERS_MAX_LIMIT}) with each order's side, type, price, size, trigger and child orders; the other dexs' open orders are not in the read, and the result says so. \`order\`, an order id or a client order id, reads that one order and its status, or says the venue knows no such order for the address now (one it never had, one it no longer keeps, since it drops ended orders after a while, or one of another account or asked through an agent wallet's address), which is not proof that the order never existed. \`history\` reads the venue's newest rows, newest status first: a row is a status an order reached, so an order appears once for each status (the same \`oid\` as canceled and as open), the count is of status events, and the newest row of an \`oid\` is where it stands; rows are not merged. It says when the venue's own cap of ${HISTORICAL_ORDERS_CAP} rows was reached and older rows exist that no read sees.`,
+      `'fills' (network, address, optional coin, dex, start, end, limit, aggregate, cursor) reads an address's fills of every dex and of spot. Without \`start\` it gives the newest \`limit\` (default ${PAGE_DEFAULT_LIMIT}, at most ${PAGE_MAX_LIMIT}), oldest first, and says whether older ones exist; with \`start\` it reads a window up to \`end\` (now by default), and history pages forward: the first \`limit\` rows from \`start\`, oldest first, with \`next_cursor\` continuing toward the window's end until it is null. A row has the price, size, notional, fee (negative is a rebate, a builder's fee included), closed PnL, direction and ids; \`coin\` keeps one market's rows and \`aggregate\` asks the venue to merge the partial fills of one crossing order. The venue serves only an account's newest ${FILLS_KEPT} fills, so a window that reaches before them reads as if it had none, and the result says it cannot tell the two apart.`,
+      `'payments' (network, address, optional coin, dex, start, end, limit, cursor) reads the funding an address itself paid and received, a page forward and oldest first from \`start\` (24 hours before \`end\` by default; \`limit\` default ${PAGE_DEFAULT_LIMIT}, at most ${PAGE_MAX_LIMIT}): a negative amount is paid by the account and a positive one received, in the collateral token of the coin's dex (\`dexs\` names it), with a summary by coin. \`coin\` is a perp.`,
+      `'ledger' (network, address, optional start, end, limit, cursor) reads what moved an address's funds outside trading (deposits, withdrawals, transfers, liquidations, vault and staking updates), a page forward and oldest first from \`start\` (30 days before \`end\` by default; \`limit\` default ${LEDGER_DEFAULT_LIMIT}, at most ${LEDGER_MAX_LIMIT}), each entry with the fields of its type and its direction relative to the address where that can be told. A type this read does not know is returned with its fields as they are, never dropped. It is a lead, not an account statement: staking rewards, vault equity and sub-accounts' own ledgers are not read.`,
+      `'performance' (network, address, optional period) reads the account value and PnL the venue keeps for an address: a summary of each period (day, week, month, all_time and the perp_ ones, which cover perps only), or with \`period\` that period's summary and its history, the newest ${HISTORY_ROWS_CAP} points. They are the venue's own figures at the times it sampled, and a unified account's value is its whole balance.`,
       "An address the venue has never seen reads as empty and so does an agent wallet's, which signs for another account and holds nothing: that is no error, and `account` tells which an address is.",
       "A perp coin is named as the venue names it (`BTC`; `xyz:GOLD` on a builder dex, or `GOLD` with `dex` `xyz`); a spot pair is `BASE/QUOTE` by its tokens' exact names, case included, or `@N` by its index. A token's name alone identifies no token, so a ticker resolves only on exact names, and a bare ticker or a name that differs in case is refused with candidates to choose from, never picked for you. Figures are the venue's at the time of the read.",
       "Every call names its network by key (mainnet or testnet); none has a default. A testnet's figures say nothing about mainnet.",
@@ -283,6 +148,14 @@ export function defineHyperliquidRead(deps: VenueDeps = {}): ToolSpec<typeof inp
           return { account: await readAccount(venue, { ...args, address: required(args, "address") }) }
         case "orders":
           return { orders: await readOrders(venue, { ...args, address: required(args, "address") }) }
+        case "fills":
+          return { fills: await readFills(venue, { ...args, address: required(args, "address") }) }
+        case "payments":
+          return { payments: await readPayments(venue, { ...args, address: required(args, "address") }) }
+        case "ledger":
+          return { ledger: await readLedger(venue, { ...args, address: required(args, "address") }) }
+        case "performance":
+          return { performance: await readPerformance(venue, { ...args, address: required(args, "address") }) }
       }
     },
   })
