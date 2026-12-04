@@ -4,10 +4,12 @@ import { toResponse, type FakeHttpAnswer } from "../http/testing"
 import type { FetchLike } from "../http/transport"
 import { untilAborted } from "../rpc/testing"
 import { INFO_HANDLERS, type FakeInfoHandler } from "./testing.handlers"
+import { FAKE_NOW } from "./testing.market"
 import { FakeNetworkState } from "./testing.state"
 
 export * from "./testing.figures"
 export * from "./testing.handlers"
+export * from "./testing.market"
 export * from "./testing.state"
 
 const NETWORK_BY_HOST: Readonly<Record<string, HyperliquidNetworkKey>> = {
@@ -59,12 +61,14 @@ function isRecord(value: unknown): value is Record<string, unknown> {
  * POST to `/info` by `type` from the handler map (`INFO_HANDLERS`) and, like the venue, 400 to a body that is not
  * JSON, 422 to a body with no `type`, an unknown `type` or a missing field, and whatever a handler gives for an
  * unknown name (`UNKNOWN_NAME`, HTTP 500 with `null`); any other path or host is 404 and a GET of `/info` 405. Every
- * request is recorded in `requests`.
+ * request is recorded in `requests`. `now` is its clock.
  */
 export class FakeVenue {
   readonly mainnet = new FakeNetworkState()
   readonly testnet = new FakeNetworkState()
   readonly requests: FakeVenueRequest[] = []
+  /** The fake's clock in milliseconds, which candles and funding are generated up to; a test sets it and passes it to the tool as `now`. */
+  now = FAKE_NOW
   readonly #handlers: Readonly<Record<string, FakeInfoHandler>>
   readonly #injections: Injection[] = []
 
@@ -121,7 +125,7 @@ export class FakeVenue {
         `Failed to deserialize the JSON body into the target type: missing field \`${missing}\`.`,
       )
     }
-    return handler.answer(network === "mainnet" ? this.mainnet : this.testnet, body.value)
+    return handler.answer(network === "mainnet" ? this.mainnet : this.testnet, body.value, this.now)
   }
 
   #injected(network: HyperliquidNetworkKey, type: string): FakeHttpAnswer | undefined {

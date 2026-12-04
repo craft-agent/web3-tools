@@ -8,6 +8,7 @@ import {
   type FakeSpotFigures,
   type FakeTokenRef,
 } from "./testing.figures"
+import { FakeMarketData } from "./testing.market"
 
 /** USDC's `tokenId` on the venue: `0x` and 32 hex digits, the shape every spot token's has. */
 const USDC_HEX_ID = "0x6d1e7cde53ba9467b783cb7c530ce054"
@@ -121,6 +122,8 @@ export class FakeNetworkState {
   readonly pairs: FakePair[] = []
   /** The figures of the pairs added and of the extra entries, in the order they were added. */
   readonly spotCtxs: FakeSpotFigures[] = []
+  /** The books, listing times, candles and funding of the markets; its coins are the names the dexs and pairs hold. */
+  readonly market = new FakeMarketData()
   #addresses = 0
   readonly #figures = new Map<FakeMarket, Partial<FakeFigures>>()
   readonly #ctxLengthChange = new Map<string | null, number>()
