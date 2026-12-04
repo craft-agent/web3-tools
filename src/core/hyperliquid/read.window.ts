@@ -1,6 +1,7 @@
 import { ToolError } from "../errors"
 import { isoTimeMs, parseTime } from "../time"
 import { cursorMismatch, encodeCursor, type PageCursor } from "./cursor"
+import { FUNDING_ROWS_CAP } from "./venue.funding"
 
 /** A minute, an hour and a day in milliseconds. */
 export const MINUTE_MS = 60_000
@@ -11,7 +12,7 @@ export const DAY_MS = 24 * HOUR_MS
 export const PAGE_DEFAULT_LIMIT = 100
 
 /** The most rows a page may hold: the venue answers at most 500 funding rows a request. */
-export const PAGE_MAX_LIMIT = 500
+export const PAGE_MAX_LIMIT = FUNDING_ROWS_CAP
 
 /**
  * Why a page has an older page after it or not: `more` (`next_cursor` continues), `start` (the page has rows and

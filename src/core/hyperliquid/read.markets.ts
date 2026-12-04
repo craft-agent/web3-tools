@@ -13,7 +13,7 @@ import type { Venue } from "./venue"
 const FIGURE_DECIMALS = 2
 
 /** Funding is paid every hour: a year of it is this many payments. */
-const FUNDING_PERIODS_PER_YEAR = 24n * 365n
+export const FUNDING_PERIODS_PER_YEAR = 24n * 365n
 
 /** The arguments `markets` takes besides the network, as the tool checked their shapes. */
 export type MarketsParams = { dex?: string; coin?: string; sort?: Sort; limit?: number }
