@@ -7,9 +7,13 @@ import { INFO_HANDLERS, type FakeInfoHandler } from "./testing.handlers"
 import { FAKE_NOW } from "./testing.market"
 import { FakeNetworkState } from "./testing.state"
 
+export * from "./testing.account"
+export * from "./testing.fees"
 export * from "./testing.figures"
 export * from "./testing.handlers"
 export * from "./testing.market"
+export * from "./testing.orders"
+export * from "./testing.perp"
 export * from "./testing.state"
 
 const NETWORK_BY_HOST: Readonly<Record<string, HyperliquidNetworkKey>> = {

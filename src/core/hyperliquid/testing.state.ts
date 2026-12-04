@@ -1,3 +1,4 @@
+import { FakeAccounts, type FakeAccount } from "./testing.account"
 import {
   FAKE_STALE_COIN,
   perpFigures,
@@ -124,6 +125,8 @@ export class FakeNetworkState {
   readonly spotCtxs: FakeSpotFigures[] = []
   /** The books, listing times, candles and funding of the markets; its coins are the names the dexs and pairs hold. */
   readonly market = new FakeMarketData()
+  /** The accounts a test set up, by address; an address it did not set up is one the venue has never seen. */
+  readonly accounts = new FakeAccounts(() => this.tokens)
   #addresses = 0
   readonly #figures = new Map<FakeMarket, Partial<FakeFigures>>()
   readonly #ctxLengthChange = new Map<string | null, number>()
@@ -151,6 +154,11 @@ export class FakeNetworkState {
   nextAddress(): string {
     this.#addresses += 1
     return hexOf(this.#addresses, ADDRESS_DIGITS)
+  }
+
+  /** The account at `address` (any case), made on first use; see {@link FakeAccount}. */
+  account(address: string): FakeAccount {
+    return this.accounts.account(address)
   }
 
   /** Adds a spot token; its index is the next one after the highest unless given, so it is not its place in the list. */

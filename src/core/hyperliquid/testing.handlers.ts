@@ -1,4 +1,5 @@
 import type { FakeHttpAnswer } from "../http/testing"
+import type { FakeAccount } from "./testing.account"
 import { isFakeInterval } from "./testing.market"
 import type { FakeNetworkState } from "./testing.state"
 
@@ -75,6 +76,50 @@ function answerFunding(state: FakeNetworkState, body: Readonly<Record<string, un
   return { json: state.market.funding(coin, startTime, endTime, now) }
 }
 
+/** `0x` and 40 hex digits: an address the venue reads. */
+const ADDRESS_SHAPE = /^0x[0-9a-fA-F]{40}$/
+
+/** `0x` and 32 hex digits: a client order id. */
+const CLOID_SHAPE = /^0x[0-9a-fA-F]{32}$/
+
+/** What an account request's answer is made from: the account, the body, the network's state and the clock. */
+type AccountRead = (
+  account: FakeAccount,
+  body: Readonly<Record<string, unknown>>,
+  state: FakeNetworkState,
+  now: number,
+) => FakeHttpAnswer
+
+/** A handler for a request about one address: a `user` that is not an address is 422, an address nothing set up is one the venue has never seen. */
+function accountHandler(read: AccountRead, required: readonly string[] = []): FakeInfoHandler {
+  return {
+    required: ["user", ...required],
+    answer: (state, body, now) =>
+      typeof body.user === "string" && ADDRESS_SHAPE.test(body.user)
+        ? read(state.accounts.read(body.user), body, state, now)
+        : UNREADABLE,
+  }
+}
+
+/** The answer for a `dex` that is not a name, or names no dex the state holds; `undefined` when the request's dex is fine. */
+function dexProblem(state: FakeNetworkState, body: Readonly<Record<string, unknown>>): FakeHttpAnswer | undefined {
+  if (body.dex === undefined) return undefined
+  if (typeof body.dex !== "string") return UNREADABLE
+  return state.dexs.some((dex) => dex.name === body.dex) ? undefined : UNKNOWN_NAME
+}
+
+/** The dex a request names: its name, `null` for the venue's own dex. */
+function dexNamed(body: Readonly<Record<string, unknown>>): string | null {
+  return typeof body.dex === "string" ? body.dex : null
+}
+
+/** `orderStatus`: an order id (a whole number) or a client order id (`0x` and 32 hex digits); anything else is 422. */
+function answerOrderStatus(account: FakeAccount, body: Readonly<Record<string, unknown>>): FakeHttpAnswer {
+  const { oid } = body
+  const isId = typeof oid === "number" ? Number.isSafeInteger(oid) : typeof oid === "string" && CLOID_SHAPE.test(oid)
+  return isId ? { json: account.orderStatusAnswer(oid as number | string) } : UNREADABLE
+}
+
 /**
  * The request types the fake answers, by `type`. A layer that reads another type adds its entry here, with the
  * state it answers from in `testing.state.ts`; a type not listed is the venue's 422.
@@ -94,4 +139,16 @@ export const INFO_HANDLERS: Readonly<Record<string, FakeInfoHandler>> = {
   l2Book: { required: ["coin"], answer: answerBook },
   candleSnapshot: { required: ["req"], answer: answerCandles },
   fundingHistory: { required: ["coin", "startTime"], answer: answerFunding },
+  userRole: accountHandler((account) => ({ json: account.roleAnswer() })),
+  userAbstraction: accountHandler((account) => ({ json: account.modeAnswer() })),
+  userFees: accountHandler((account, _body, _state, now) => ({ json: account.feesAnswer(now) })),
+  spotClearinghouseState: accountHandler((account) => ({ json: account.spotAnswer() })),
+  clearinghouseState: accountHandler(
+    (account, body, state, now) => dexProblem(state, body) ?? { json: account.perpAnswer(dexNamed(body), now) },
+  ),
+  frontendOpenOrders: accountHandler(
+    (account, body, state) => dexProblem(state, body) ?? { json: account.openOrdersAnswer(dexNamed(body)) },
+  ),
+  historicalOrders: accountHandler((account) => ({ json: account.historyAnswer() })),
+  orderStatus: accountHandler(answerOrderStatus, ["oid"]),
 }
