@@ -714,6 +714,19 @@ and every entry point checks them the same way.
   fixed, small number of requests and never retries: the venue budgets requests
   by weight per IP, so a retry spends what the next read needs and a loop of
   them would keep the caller locked out.
+- **A paged read is one data request a page, and two at a gap, and says what it
+  cut.** A page is the newest `limit` rows of a window at or before the page's
+  end, oldest first, and `next_cursor` (opaque, bound to the method, network,
+  coin, interval and window it was made for) continues with the rows before it;
+  reading a whole window is following it until it is null, so no read is one
+  large request. A page of candles whose request returns nothing, with the
+  window reaching further back, is asked once more over everything left, so a
+  gap in a thin market is never taken for the end; the venue, not an estimate,
+  decides what exists. What the window asked for and the venue may not hold (it
+  keeps only the newest 5000 candles of an interval, and answers at most 500
+  funding rows) is named in `not_read` and `older`, so a read ended by the
+  venue's limits never looks like one where nothing happened. The window's
+  times are ISO 8601 (see "Arguments").
 - **An answer of the wrong shape is an error, never an empty list.** Every
   answer is checked against the shape the read uses; one that does not fit
   (a missing or mistyped field that is used, `null` where a listing belongs) is

@@ -4,8 +4,11 @@ import { ToolError, type JsonValue } from "../errors"
 import { HttpService } from "../http/client"
 import type { ClientOptions, RpcDeps } from "../rpc/client"
 
-/** What a tool factory passes to reach the venue; tests inject both. */
-export type VenueDeps = RpcDeps
+/** What a tool factory passes to reach the venue; tests inject all of it, the clock too. */
+export type VenueDeps = RpcDeps & {
+  /** The time now in milliseconds, which a window is read against; defaults to `Date.now`, read at call time. */
+  readonly now?: () => number
+}
 
 /** The path every read of the venue is posted to. */
 const INFO_PATH = "/info"
@@ -22,10 +25,17 @@ export type InfoRequest = { readonly type: string } & Record<string, JsonValue>
 export class Venue {
   readonly network: HyperliquidNetwork
   readonly #http: HttpService
+  readonly #clock: (() => number) | undefined
 
-  constructor(network: HyperliquidNetwork, options: ClientOptions = {}) {
+  constructor(network: HyperliquidNetwork, options: ClientOptions & Pick<VenueDeps, "now"> = {}) {
     this.network = network
     this.#http = new HttpService({ name: network.name, base: network.api }, options)
+    this.#clock = options.now
+  }
+
+  /** The time now in milliseconds, from the injected clock or `Date.now`. */
+  now(): number {
+    return this.#clock ? this.#clock() : Date.now()
   }
 
   /**
