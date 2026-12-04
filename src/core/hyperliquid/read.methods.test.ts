@@ -47,7 +47,7 @@ describe("web3HyperliquidRead's book, candles and funding", () => {
   test("it returns each method's result under its own name", () => {
     const output = web3HyperliquidRead.output.shape
 
-    expect(Object.keys(output)).toEqual(["dexs", "markets", "spots", "book", "candles", "funding"])
+    expect(Object.keys(output)).toEqual(["dexs", "markets", "spots", "book", "candles", "funding", "account", "orders"])
   })
 })
 

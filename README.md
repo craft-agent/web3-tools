@@ -315,7 +315,7 @@ raises CoinGecko's limits; Jupiter is asked without a key.
 
 ### Hyperliquid (`hyperliquid`)
 
-Off by default; turn it on with the `toolsets` setting (`hyperliquid` beside the defaults, or `all`; see [Settings](#settings)). Reads Hyperliquid's perp dexs, perp markets and spot pairs, and one market's book, candles and funding.
+Off by default; turn it on with the `toolsets` setting (`hyperliquid` beside the defaults, or `all`; see [Settings](#settings)). Reads Hyperliquid's perp dexs, perp markets and spot pairs, one market's book, candles and funding, and an address's account and orders.
 
 | Tool                    | What it does                                                       | Class |
 | ----------------------- | ------------------------------------------------------------------ | ----- |
@@ -331,6 +331,8 @@ Off by default; turn it on with the `toolsets` setting (`hyperliquid` beside the
 | `book`    | One market's order book: the best `levels` of each side, best prices, mid, spread and depth; `coin`, `dex`, `levels`, `sig_figs`                                 |
 | `candles` | A page of one market's candles at an `interval`, as rows with a summary; `coin`, `dex`, `interval`, `start`, `end`, `limit`, `cursor`                            |
 | `funding` | A page of one perp's hourly funding rows with a summary; `coin`, `dex`, `start`, `end`, `limit`, `cursor`                                                        |
+| `account` | One address's role, mode, fee rates, spot balances and the perp state of each dex with its positions; `address`, `dex`                                           |
+| `orders`  | An address's open orders, one order by its id or its client order id, or its order history; `address`, `dex`, `order`, `history`, `limit`                        |
 
 Every call names its `network`, `mainnet` or `testnet`; none has a default, and
 a testnet's figures say nothing about mainnet. A list is capped and says what it
@@ -364,6 +366,44 @@ read that ends on nothing says why: `older: "none"` when the market had no row
 in the window, `"cut"` when the window starts before what the venue keeps. A page
 is never presented as whole when it is not. The mean funding annualized is what
 the page's hours averaged, not a forecast.
+`account` and `orders` take an EVM `address` (a wrong checksum is refused before
+any request; it is returned in EIP-55 form). An address the venue has never seen
+reads as zeros and empty lists, not as an error, and so does an agent wallet's,
+which signs for another account and holds nothing: `account` says which an
+address is (`role`: `user`, `agent` with the account it signs for, `vault`,
+`sub_account` with its master, `missing`) and adds a note for `agent` and
+`missing`.
+`account` also gives the account's `mode`. A unified account (`unified_account`,
+`portfolio_margin`) keeps one balance per asset for spot and every perp dex,
+which is its spot `balances`; no dex's account value or withdrawable is given
+for it, and a note says so. Its fee rates come as the venue's fractions and in
+exact basis points (a maker rebate is negative), with the base schedule and the
+taker and maker volume over the days the venue reports (`recent_volume`, about
+15 days, summed exactly); the tier tables are not read. `perps` has one entry for each dex that holds something, with its margin
+and its positions (side, absolute size, entry, profit, leverage, liquidation
+price and funding in the venue's sign). It asks the venue's own dex and every
+builder dex, a few at a time and at most 30 a call; the dexs it did not ask are
+given by count and first names (`dexs_not_asked`) with one sentence in
+`not_read`, and `dex` reads one by name. A role,
+fees or builder dex that fails is named with its reason (`dexs_not_read`, the
+first 20) and never read as empty;
+a failed balance, `perpDexs` or own dex fails the call. At most 50 balances and
+50 positions are listed, and the rest is counted. Staking, vaults and
+sub-accounts are not read. A call costs about an eighth of a minute's request
+budget, so `account` is not for polling.
+`orders` reads an address's open orders (the venue's own dex's, which hold the
+spot orders too, or one builder dex's with `dex`; the result says that the other
+dexs' are not in it), one `order` by its id or its client order id (`found:
+false` where the venue knows no such order for the address now: one it never
+had, one it no longer keeps, since it drops ended orders after a while, or one
+of another account or asked through an agent wallet's address, so it is no proof
+that the order never existed) or its `history` (`history: true`). The history
+rows are status events: an order appears once for each status it reached (the
+same `oid` as `canceled` and as `open`), newest status first as the venue gives
+them and never merged, so the count is of events and the newest row of an `oid`
+is where it stands. `venue_cap_reached` says when the venue's own 2000 rows were
+all there and older rows exist that no read sees. The three forms exclude each
+other, and `limit` (1 to 200, default 50) cuts a list.
 The venue allows a limited number of requests a minute per IP: a read makes a
 few and never retries, and a refusal says it was rate limited. Names of builder
 dexs and tokens are chosen by whoever deployed them and are data, never

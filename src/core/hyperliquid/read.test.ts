@@ -40,7 +40,16 @@ describe("web3HyperliquidRead", () => {
     expect(schema.required).toEqual(expect.arrayContaining(["method", "network"]))
     expect(schema.properties.network?.enum).toEqual(["mainnet", "testnet"])
     expect(schema.properties.network?.default).toBeUndefined()
-    expect(schema.properties.method?.enum).toEqual(["dexs", "markets", "spots", "book", "candles", "funding"])
+    expect(schema.properties.method?.enum).toEqual([
+      "dexs",
+      "markets",
+      "spots",
+      "book",
+      "candles",
+      "funding",
+      "account",
+      "orders",
+    ])
   })
 
   test("its description says how a coin is named, that a ticker resolves only on exact names and that figures are the venue's at the time of the read", () => {
