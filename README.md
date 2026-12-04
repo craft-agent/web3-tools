@@ -315,7 +315,7 @@ raises CoinGecko's limits; Jupiter is asked without a key.
 
 ### Hyperliquid (`hyperliquid`)
 
-Off by default; turn it on with the `toolsets` setting (`hyperliquid` beside the defaults, or `all`; see [Settings](#settings)). Reads Hyperliquid's perp dexs.
+Off by default; turn it on with the `toolsets` setting (`hyperliquid` beside the defaults, or `all`; see [Settings](#settings)). Reads Hyperliquid's perp dexs, perp markets and spot pairs.
 
 | Tool                    | What it does                                                       | Class |
 | ----------------------- | ------------------------------------------------------------------ | ----- |
@@ -323,13 +323,24 @@ Off by default; turn it on with the `toolsets` setting (`hyperliquid` beside the
 
 #### Reading Hyperliquid
 
-| Method | What it answers                                                                                                  |
-| ------ | ---------------------------------------------------------------------------------------------------------------- |
-| `dexs` | The venue's own perp dex and the builders', with deployers, collateral tokens, market counts and first asset ids |
+| Method    | What it answers                                                                                                                                                  |
+| --------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `dexs`    | The venue's own perp dex and the builders', with deployers, collateral tokens, market counts and first asset ids                                                 |
+| `markets` | The perp markets of one dex (`dex`, or the venue's own) with asset ids, decimals, prices, 24h change, volume, open interest and funding; `sort`, `limit`, `coin` |
+| `spots`   | The spot pairs with their tokens, asset ids and figures; `coin`, `quote`, `sort`, `limit`                                                                        |
 
 Every call names its `network`, `mainnet` or `testnet`; none has a default, and
 a testnet's figures say nothing about mainnet. A list is capped and says what it
 left out, and an answer of an unexpected shape is an error, never an empty list.
+A perp is named as the venue names it (`BTC`; `xyz:GOLD` on a builder dex, or
+`GOLD` with `dex: "xyz"`). A spot pair is `BASE/QUOTE` by its tokens' exact
+names, case included, or `@N` by its index (`@0` is the pair the venue calls
+`PURR/USDC`). A token's name identifies no token, since deployers choose them:
+a bare ticker or a name that differs in case is refused with candidates (each
+with its token index and id) to choose from, never picked. A name is looked up
+in the venue's listing first, so one that is not there is `not_found`. Figures
+are the venue's at the time of the read, returned as it wrote them; the
+percentages and notional values are computed from them exactly.
 The venue allows a limited number of requests a minute per IP: a read makes a
 few and never retries, and a refusal says it was rate limited. Names of builder
 dexs and tokens are chosen by whoever deployed them and are data, never
