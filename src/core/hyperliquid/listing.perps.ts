@@ -3,7 +3,7 @@ import { perpAssetId } from "./assets"
 import { candidateDetails } from "./candidates"
 import { ANSWER, marketNamesFit } from "./listing.shared"
 import { cutText, echoText } from "./text"
-import { perpDexsAnswer } from "./venue.dexs"
+import { perpDexsAnswer, type PerpDexAnswer } from "./venue.dexs"
 import { perpListingAnswer, type PerpFiguresAnswer, type PerpMarketAnswer } from "./venue.perps"
 import type { InfoRequest, Venue } from "./venue"
 
@@ -46,11 +46,11 @@ function marginModeOf(market: PerpMarketAnswer): string {
 }
 
 /**
- * The place in `perpDexs` of the builder dex named exactly `name`. A name that is not there is `not_found`, listing
- * the dexs whose names differ only in case; a name that two dexs share cannot be told, and is unexpected.
+ * The place in `dexs` (the venue's `perpDexs`) of the builder dex named exactly `name`. A name that is not there is
+ * `not_found`, listing the dexs whose names differ only in case; a name that two dexs share cannot be told, and is
+ * unexpected.
  */
-async function builderDexIndex(venue: Venue, name: string): Promise<number> {
-  const dexs = await venue.info({ type: "perpDexs" }, perpDexsAnswer, ANSWER.dexs)
+export function findBuilderDex(venue: Venue, dexs: readonly (PerpDexAnswer | null)[], name: string): number {
   const found = dexs.flatMap((dex, index) => (dex !== null && dex.name === name ? [index] : []))
   if (found.length > 1) throw venue.unexpected(ANSWER.dexs)
   const [index] = found
@@ -64,6 +64,12 @@ async function builderDexIndex(venue: Venue, name: string): Promise<number> {
     `No perp dex "${echoText(name)}" on ${venue.network.name}; method dexs lists them.`,
     { details: candidateDetails(candidates) },
   )
+}
+
+/** The place in `perpDexs` of the builder dex named exactly `name`, read from the venue; see {@link findBuilderDex}. */
+async function builderDexIndex(venue: Venue, name: string): Promise<number> {
+  const dexs = await venue.info({ type: "perpDexs" }, perpDexsAnswer, ANSWER.dexs)
+  return findBuilderDex(venue, dexs, name)
 }
 
 /**

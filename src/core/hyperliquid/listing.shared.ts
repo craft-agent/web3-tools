@@ -10,6 +10,14 @@ export const ANSWER = {
   book: "order book",
   candles: "list of candles",
   funding: "list of funding rows",
+  role: "account role",
+  mode: "account mode",
+  fees: "list of fee rates",
+  balances: "list of spot balances",
+  state: "perp account state",
+  openOrders: "list of open orders",
+  history: "list of historical orders",
+  orderStatus: "order status",
 } as const
 
 /** The separator between a builder dex's name and a coin in the name of its markets (`xyz:GOLD`). */

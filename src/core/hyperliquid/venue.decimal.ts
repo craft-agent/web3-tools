@@ -11,3 +11,8 @@ export function decimalOf(figure: string): Decimal {
   if (value === null) throw new ToolError("internal_error", "A figure the answer's shape accepted is not a decimal.")
   return value
 }
+
+/** Whether a figure that {@link decimalAnswer} accepted is 0, however it is written (`0`, `0.0`, `-0.00`). */
+export function isZeroFigure(figure: string): boolean {
+  return decimalOf(figure).units === 0n
+}
