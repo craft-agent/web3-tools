@@ -1,4 +1,4 @@
-import { parseEvmAddress } from "../evm/address"
+import { isEvmAddress, parseEvmAddress } from "../evm/address"
 import type { Venue } from "./venue"
 
 /** What the message of an answer that does not fit calls each of the lists and books a read uses. */
@@ -18,6 +18,10 @@ export const ANSWER = {
   openOrders: "list of open orders",
   history: "list of historical orders",
   orderStatus: "order status",
+  fills: "list of fills",
+  payments: "list of funding payments",
+  ledger: "list of ledger updates",
+  portfolio: "account portfolio",
 } as const
 
 /** The separator between a builder dex's name and a coin in the name of its markets (`xyz:GOLD`). */
@@ -26,6 +30,11 @@ export const DEX_PREFIX_SEPARATOR = ":"
 /** An address the venue gave, in EIP-55 form; the venue writes them in lower case, which is taken as it is. */
 export function checksummed(address: string | null | undefined): string | null {
   return address === null || address === undefined ? null : parseEvmAddress(address.toLowerCase())
+}
+
+/** `text` as an address in EIP-55 form when the venue wrote an address (any case), else `null`. */
+export function asAddress(text: string): string | null {
+  return isEvmAddress(text) ? parseEvmAddress(text.toLowerCase()) : null
 }
 
 /**

@@ -59,7 +59,9 @@ to a rule changes this file first, with its reason.
   and a date before 2010 or after 2100 are `invalid_argument` (`parseTime` in
   `src/core/time.ts`). Seconds and milliseconds since the epoch are told apart
   only by guessing, and a time without a zone means the machine's. Results give
-  times the same way, in UTC to the second (`isoTime`, `isoTimeMs`).
+  times the same way, in UTC to the second (`isoTime`, `isoTimeMs`); an
+  account's history keeps its milliseconds, since many of its rows share a
+  second and their order is what a reader needs.
 - **The tools' own install directory is never the working tree.** A harness
   may start a tool inside the directory the package is installed in.
   `ToolContext.ownDir` names it; a tool that reads the working tree refuses
@@ -727,6 +729,20 @@ and every entry point checks them the same way.
   funding rows) is named in `not_read` and `older`, so a read ended by the
   venue's limits never looks like one where nothing happened. The window's
   times are ISO 8601 (see "Arguments").
+- **An account's history is paged forward, oldest first.** The venue serves
+  fills, funding payments and ledger updates from a start time with a cap a
+  response, and their rows have no fixed spacing, so a page is the first
+  `limit` rows at or after its start and `next_cursor` continues toward the
+  window's end. Many rows share a millisecond, so the cursor carries the last
+  row's time and how many rows at that time were already given, and the next
+  page skips exactly those; fewer rows there than it skips means the answer
+  changed under the read, which is `upstream_error`, never a guess. A read ends
+  only on an answer smaller than the smallest cap the venue documents (500),
+  so no read claims an end it did not see and none depends on a cap the venue
+  may change. The venue serves only an account's newest 10000 fills and answers
+  an older window with nothing, as it does where there were no fills: every
+  result of fills says so, and a window's first page never claims the stretch
+  before its first row was empty.
 - **An answer of the wrong shape is an error, never an empty list.** Every
   answer is checked against the shape the read uses; one that does not fit
   (a missing or mistyped field that is used, `null` where a listing belongs) is
