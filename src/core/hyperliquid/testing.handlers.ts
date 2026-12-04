@@ -120,6 +120,46 @@ function answerOrderStatus(account: FakeAccount, body: Readonly<Record<string, u
   return isId ? { json: account.orderStatusAnswer(oid as number | string) } : UNREADABLE
 }
 
+/** `aggregateByTime` of a fills request: whether it is on; `null` when it is given and is no boolean. */
+function aggregateFlag(body: Readonly<Record<string, unknown>>): boolean | null {
+  const { aggregateByTime } = body
+  if (aggregateByTime === undefined) return false
+  return typeof aggregateByTime === "boolean" ? aggregateByTime : null
+}
+
+/** The window a history request names, both inclusive (an `endTime` left out is no end); `null` when a time is no whole number. */
+function requestedWindow(body: Readonly<Record<string, unknown>>): { start: number; end: number } | null {
+  const { startTime, endTime = Number.MAX_SAFE_INTEGER } = body
+  if (!Number.isSafeInteger(startTime) || !Number.isSafeInteger(endTime)) return null
+  return { start: startTime as number, end: endTime as number }
+}
+
+/** `userFills`: the newest fills, newest first; `aggregateByTime` that is no boolean is 422. */
+function answerNewestFills(account: FakeAccount, body: Readonly<Record<string, unknown>>): FakeHttpAnswer {
+  const aggregate = aggregateFlag(body)
+  return aggregate === null ? UNREADABLE : { json: account.fillsAnswer(aggregate) }
+}
+
+/** `userFillsByTime`: the fills of a window, oldest first. */
+function answerFillsByTime(account: FakeAccount, body: Readonly<Record<string, unknown>>): FakeHttpAnswer {
+  const aggregate = aggregateFlag(body)
+  const window = requestedWindow(body)
+  return aggregate === null || window === null
+    ? UNREADABLE
+    : { json: account.fillsByTimeAnswer(window.start, window.end, aggregate) }
+}
+
+/** A handler for a request about one address's rows of a window, which `rows` reads from the account. */
+function windowHandler(rows: (account: FakeAccount, start: number, end: number) => unknown[]): FakeInfoHandler {
+  return accountHandler(
+    (account, body) => {
+      const window = requestedWindow(body)
+      return window === null ? UNREADABLE : { json: rows(account, window.start, window.end) }
+    },
+    ["startTime"],
+  )
+}
+
 /**
  * The request types the fake answers, by `type`. A layer that reads another type adds its entry here, with the
  * state it answers from in `testing.state.ts`; a type not listed is the venue's 422.
@@ -151,4 +191,9 @@ export const INFO_HANDLERS: Readonly<Record<string, FakeInfoHandler>> = {
   ),
   historicalOrders: accountHandler((account) => ({ json: account.historyAnswer() })),
   orderStatus: accountHandler(answerOrderStatus, ["oid"]),
+  userFills: accountHandler(answerNewestFills),
+  userFillsByTime: accountHandler(answerFillsByTime, ["startTime", "endTime"]),
+  userFunding: windowHandler((account, start, end) => account.paymentsAnswer(start, end)),
+  userNonFundingLedgerUpdates: windowHandler((account, start, end) => account.ledgerAnswer(start, end)),
+  portfolio: accountHandler((account) => ({ json: account.portfolioAnswer() })),
 }
