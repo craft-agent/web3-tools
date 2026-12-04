@@ -4,7 +4,8 @@ import { isEvmAddress } from "../evm/address"
 /** `0x` and 32 hex digits, the shape of a spot token's `tokenId`. */
 const TOKEN_ID_PATTERN = /^0x[0-9a-fA-F]{32}$/
 
-const addressSchema = z.string().refine(isEvmAddress)
+/** An EVM address in any case, as the venue writes one. */
+export const addressSchema = z.string().refine(isEvmAddress)
 
 /**
  * One builder dex of `perpDexs`, as far as `dexs` reads it. Every venue answer is read with a loose object: a key
@@ -41,7 +42,8 @@ export const allPerpMetasAnswer = z.array(perpMetaSchema)
 /** One dex's meta of `allPerpMetas`. */
 export type PerpMetaAnswer = z.output<typeof perpMetaSchema>
 
-const spotTokenSchema = z.looseObject({
+/** One spot token as far as `dexs` reads it; a token's identity is its `index` and `tokenId`, never its name. */
+export const spotTokenSchema = z.looseObject({
   name: z.string(),
   index: z.number().int().nonnegative(),
   tokenId: z.string().regex(TOKEN_ID_PATTERN),
