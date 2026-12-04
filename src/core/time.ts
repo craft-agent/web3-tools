@@ -16,9 +16,13 @@ const MAX_TIME_MS = Date.UTC(MAX_YEAR + 1, 0, 1) - 1
 const TIME_PATTERN =
   /^(\d{4})-(\d{2})-(\d{2})(?:T(\d{2}):(\d{2})(?::(\d{2})(?:\.(\d{1,3}))?)?(Z|([+-])(\d{2}):(\d{2})))?$/
 
-/** `ms` since the epoch as an ISO 8601 time in UTC, to the second. */
-export function isoTimeMs(ms: number): string {
-  return new Date(ms).toISOString().replace(/\.\d{3}Z$/, "Z")
+/**
+ * `ms` since the epoch as an ISO 8601 time in UTC, to the second; with `keepMilliseconds` the three digits of the
+ * milliseconds are kept (`2026-12-01T06:30:05.007Z`), for rows whose order matters within a second.
+ */
+export function isoTimeMs(ms: number, options: { keepMilliseconds?: boolean } = {}): string {
+  const text = new Date(ms).toISOString()
+  return options.keepMilliseconds === true ? text : text.replace(/\.\d{3}Z$/, "Z")
 }
 
 /** `seconds` since the epoch as an ISO 8601 time in UTC, to the second. */

@@ -48,7 +48,7 @@ export type Pacing = { step: number; lookback: number }
  */
 export function windowOf(
   args: { start?: string; end?: string },
-  cursor: PageCursor | null,
+  cursor: Pick<PageCursor, "start" | "end"> | null,
   pacing: Pacing,
   now: number,
 ): Window {

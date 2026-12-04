@@ -19,6 +19,18 @@ describe("isoTimeMs and isoTime", () => {
     expect(isoTimeMs(0)).toBe("1970-01-01T00:00:00Z")
     expect(isoTime(DEC_FIRST / 1000)).toBe("2026-12-01T00:00:00Z")
   })
+
+  test("keep the milliseconds, padded to three digits, when asked", () => {
+    expect(isoTimeMs(Date.UTC(2026, 11, 1, 6, 30, 5, 7), { keepMilliseconds: true })).toBe("2026-12-01T06:30:05.007Z")
+    expect(isoTimeMs(DEC_FIRST, { keepMilliseconds: true })).toBe("2026-12-01T00:00:00.000Z")
+    expect(isoTimeMs(Date.UTC(2026, 11, 1, 6, 30, 5, 7), { keepMilliseconds: false })).toBe("2026-12-01T06:30:05Z")
+  })
+
+  test("what keeps the milliseconds is read back by parseTime to the same millisecond", () => {
+    const ms = Date.UTC(2026, 11, 1, 6, 30, 5, 7)
+
+    expect(parseTime(isoTimeMs(ms, { keepMilliseconds: true }), "start")).toBe(ms)
+  })
 })
 
 describe("parseTime accepts", () => {
