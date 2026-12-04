@@ -9,7 +9,8 @@ export const SPOT_SORTS = ["volume", "change", "name"] as const
 const figure = (text: string) =>
   z.string().nullable().describe(`${text} A decimal as the venue wrote it; null when figures_read is false.`)
 
-const tokenSchema = z.object({
+/** One spot token of a pair, as `spots` and the market header of the other methods give it. */
+export const tokenSchema = z.object({
   token: z
     .number()
     .int()
@@ -34,7 +35,8 @@ const tokenSchema = z.object({
   evm_contract: z.string().nullable().describe("The token's EVM contract, in EIP-55 form; null when it has none."),
 })
 
-const pairSchema = z.object({
+/** One spot pair of the `spots` result. */
+export const pairSchema = z.object({
   coin: z.string().describe("The pair's name as the venue takes it: `@107`, or a ticker such as `PURR/USDC`."),
   pair: z
     .string()

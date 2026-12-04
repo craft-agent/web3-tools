@@ -1,12 +1,15 @@
 import { parseEvmAddress } from "../evm/address"
 import type { Venue } from "./venue"
 
-/** What the message of an answer that does not fit calls each of the lists a read uses. */
+/** What the message of an answer that does not fit calls each of the lists and books a read uses. */
 export const ANSWER = {
   dexs: "list of dexs",
   markets: "list of perp markets",
   tokens: "list of spot tokens",
   pairs: "list of spot pairs",
+  book: "order book",
+  candles: "list of candles",
+  funding: "list of funding rows",
 } as const
 
 /** The separator between a builder dex's name and a coin in the name of its markets (`xyz:GOLD`). */
