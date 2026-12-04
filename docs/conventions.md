@@ -53,6 +53,13 @@ to a rule changes this file first, with its reason.
   `additionalProperties: false`, since a harness that checks a call's names
   against a closed schema refuses the entry point's own argument before the
   tool runs. Objects inside the schema stay closed.
+- **A time is an ISO 8601 date or date-time in UTC or with an offset, never a
+  bare number.** `2026-12-01` is midnight UTC, `2026-12-01T06:30:00Z` and
+  `2026-12-01T15:30:00+09:00` are exact; a time without a zone, a bare number
+  and a date before 2010 or after 2100 are `invalid_argument` (`parseTime` in
+  `src/core/time.ts`). Seconds and milliseconds since the epoch are told apart
+  only by guessing, and a time without a zone means the machine's. Results give
+  times the same way, in UTC to the second (`isoTime`, `isoTimeMs`).
 - **The tools' own install directory is never the working tree.** A harness
   may start a tool inside the directory the package is installed in.
   `ToolContext.ownDir` names it; a tool that reads the working tree refuses
