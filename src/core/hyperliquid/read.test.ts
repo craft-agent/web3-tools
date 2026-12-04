@@ -53,6 +53,7 @@ describe("web3HyperliquidRead", () => {
       "payments",
       "ledger",
       "performance",
+      "review",
     ])
   })
 

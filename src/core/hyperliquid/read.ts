@@ -26,6 +26,16 @@ import { readPayments } from "./read.payments"
 import { paymentsSchema } from "./read.payments.schema"
 import { readPerformance } from "./read.performance"
 import { HISTORY_ROWS_CAP, performanceSchema } from "./read.performance.schema"
+import { readReview } from "./read.review"
+import {
+  REVIEW_FILLS_MAX,
+  REVIEW_FILLS_REQUESTS,
+  REVIEW_LOOKBACK_DAYS,
+  REVIEW_MARKETS_CAP,
+  REVIEW_PAYMENTS_MAX,
+  REVIEW_PAYMENTS_REQUESTS,
+  reviewSchema,
+} from "./read.review.schema"
 import { readSpots } from "./read.spots"
 import { spotsSchema } from "./read.spots.schema"
 import { PAGE_DEFAULT_LIMIT, PAGE_MAX_LIMIT } from "./read.window"
@@ -61,6 +71,11 @@ const output = z.object({
   performance: performanceSchema
     .optional()
     .describe("performance: an address's account value and PnL by period, and one period's history."),
+  review: reviewSchema
+    .optional()
+    .describe(
+      "review: what an address did over a window, by market: fills, fees by token, closed PnL and its own funding, as sums, with what was not read.",
+    ),
 })
 
 /** The value of a field the method needs, or `invalid_argument` saying which. */
@@ -111,6 +126,7 @@ export function defineHyperliquidRead(deps: VenueDeps = {}): ToolSpec<typeof inp
       `'payments' (network, address, optional coin, dex, start, end, limit, cursor) reads the funding an address itself paid and received, a page forward and oldest first from \`start\` (24 hours before \`end\` by default; \`limit\` default ${PAGE_DEFAULT_LIMIT}, at most ${PAGE_MAX_LIMIT}): a negative amount is paid by the account and a positive one received, in the collateral token of the coin's dex (\`dexs\` names it), with a summary by coin. \`coin\` is a perp.`,
       `'ledger' (network, address, optional start, end, limit, cursor) reads what moved an address's funds outside trading (deposits, withdrawals, transfers, liquidations, vault and staking updates), a page forward and oldest first from \`start\` (30 days before \`end\` by default; \`limit\` default ${LEDGER_DEFAULT_LIMIT}, at most ${LEDGER_MAX_LIMIT}), each entry with the fields of its type and its direction relative to the address where that can be told. A type this read does not know is returned with its fields as they are, never dropped. It is a lead, not an account statement: staking rewards, vault equity and sub-accounts' own ledgers are not read.`,
       `'performance' (network, address, optional period) reads the account value and PnL the venue keeps for an address: a summary of each period (day, week, month, all_time and the perp_ ones, which cover perps only), or with \`period\` that period's summary and its history, the newest ${HISTORY_ROWS_CAP} points. They are the venue's own figures at the times it sampled, and a unified account's value is its whole balance.`,
+      `'review' (network, address, optional coin, dex, start, end) sums what an address did over a window (${REVIEW_LOOKBACK_DAYS} days before \`end\` by default, \`end\` now), and nothing else: it adds no finding, score or advice and converts nothing between tokens. Each market it saw, the largest volume first and at most ${REVIEW_MARKETS_CAP}, has its fills (buys and sells, taker and maker, volume, and the fills that carry a liquidation counted by whose it was: this account's, another account's that it traded against, or not named), closed PnL, fees by token (negative is a rebate; builder fees named) and, for a perp, the funding the account itself paid and received; \`net\` is closed PnL less fees plus funding over what was read, realized only (open positions' unrealized PnL is in \`account\`), given for a perp whose fees are all in one token, which it names, and otherwise null with its reason. The totals add volume, closed PnL and funding as plain numbers across markets whose tokens may differ, so they are magnitudes. It reads the window's fills in at most ${REVIEW_FILLS_REQUESTS} requests (up to ${REVIEW_FILLS_MAX} fills) and its funding payments in at most ${REVIEW_PAYMENTS_REQUESTS} (up to ${REVIEW_PAYMENTS_MAX}), together; a full request weighs up to about a tenth of a minute's request budget, so a review of a busy account can spend up to about a third of it and is not for polling. A series the budget cut is said in \`coverage\` and \`not_read\`, and the figures then cover only up to what was read; \`coin\` reviews one market; for a spot pair, which has no funding, no funding is asked for and \`coverage.payments\` and the funding total are null. The venue's newest ${FILLS_KEPT} fills rule holds here too, and a review cannot tell a window before them from one with no fills. An unused address's review and an agent wallet's read as empty, and \`account\` tells which an address is.`,
       "An address the venue has never seen reads as empty and so does an agent wallet's, which signs for another account and holds nothing: that is no error, and `account` tells which an address is.",
       "A perp coin is named as the venue names it (`BTC`; `xyz:GOLD` on a builder dex, or `GOLD` with `dex` `xyz`); a spot pair is `BASE/QUOTE` by its tokens' exact names, case included, or `@N` by its index. A token's name alone identifies no token, so a ticker resolves only on exact names, and a bare ticker or a name that differs in case is refused with candidates to choose from, never picked for you. Figures are the venue's at the time of the read.",
       "Every call names its network by key (mainnet or testnet); none has a default. A testnet's figures say nothing about mainnet.",
@@ -156,6 +172,8 @@ export function defineHyperliquidRead(deps: VenueDeps = {}): ToolSpec<typeof inp
           return { ledger: await readLedger(venue, { ...args, address: required(args, "address") }) }
         case "performance":
           return { performance: await readPerformance(venue, { ...args, address: required(args, "address") }) }
+        case "review":
+          return { review: await readReview(venue, { ...args, address: required(args, "address") }) }
       }
     },
   })

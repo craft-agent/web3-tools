@@ -60,6 +60,7 @@ describe("web3HyperliquidRead's book, candles and funding", () => {
       "payments",
       "ledger",
       "performance",
+      "review",
     ])
   })
 })

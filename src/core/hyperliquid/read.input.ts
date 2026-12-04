@@ -6,6 +6,7 @@ import { INTERVALS } from "./read.candles.window"
 import { LEDGER_DEFAULT_LIMIT, LEDGER_MAX_LIMIT } from "./read.ledger.schema"
 import { ORDERS_DEFAULT_LIMIT, ORDERS_MAX_LIMIT } from "./read.orders.schema"
 import { PERIODS } from "./read.performance.schema"
+import { REVIEW_LOOKBACK_DAYS } from "./read.review.schema"
 import { DEFAULT_LIMIT, DEFAULT_SORT, MAX_LIMIT, SORTS } from "./read.sort"
 import { SPOT_SORTS } from "./read.spots.schema"
 import { PAGE_DEFAULT_LIMIT, PAGE_MAX_LIMIT } from "./read.window"
@@ -24,6 +25,7 @@ export const METHODS = [
   "payments",
   "ledger",
   "performance",
+  "review",
 ] as const
 
 /** One of the {@link METHODS}. */
@@ -67,6 +69,7 @@ export const METHOD_KEYS: Readonly<Record<Method, readonly MethodField[]>> = {
   payments: ["network", "address", "dex", "coin", "start", "end", "limit", "cursor"],
   ledger: ["network", "address", "start", "end", "limit", "cursor"],
   performance: ["network", "address", "period"],
+  review: ["network", "address", "dex", "coin", "start", "end"],
 }
 
 /** The most a `limit` may ask for in each method that takes one; the schema allows the largest, each method its own. */
@@ -86,7 +89,7 @@ export const input = z.object({
   method: z
     .enum(METHODS)
     .describe(
-      '"dexs" lists the venue\'s perp dexs (its own and the builders\') with their deployers, collateral tokens and market counts. "markets" lists the perp markets of one dex with their prices, volumes, open interest and funding. "spots" lists the spot pairs with their tokens and figures. "book" reads one market\'s order book. "candles" reads a page of one market\'s candles. "funding" reads a page of one perp\'s hourly funding history. "account" reads one address\'s role, fee rates, spot balances and perp state. "orders" reads one address\'s open orders, one order by its id, or its order history (a row for each status an order reached). "fills" reads one address\'s fills, the newest or a window of them. "payments" reads the funding one address paid and received. "ledger" reads what moved one address\'s funds outside trading (deposits, withdrawals, transfers, liquidations). "performance" reads one address\'s account value and PnL over the venue\'s periods.',
+      '"dexs" lists the venue\'s perp dexs (its own and the builders\') with their deployers, collateral tokens and market counts. "markets" lists the perp markets of one dex with their prices, volumes, open interest and funding. "spots" lists the spot pairs with their tokens and figures. "book" reads one market\'s order book. "candles" reads a page of one market\'s candles. "funding" reads a page of one perp\'s hourly funding history. "account" reads one address\'s role, fee rates, spot balances and perp state. "orders" reads one address\'s open orders, one order by its id, or its order history (a row for each status an order reached). "fills" reads one address\'s fills, the newest or a window of them. "payments" reads the funding one address paid and received. "ledger" reads what moved one address\'s funds outside trading (deposits, withdrawals, transfers, liquidations). "performance" reads one address\'s account value and PnL over the venue\'s periods. "review" sums what one address did over a window (fills, fees by token, closed PnL and the funding it paid and received, by market); it adds no finding and converts nothing between tokens.',
     ),
   network: z
     .enum(HYPERLIQUID_NETWORK_KEYS)
@@ -98,14 +101,14 @@ export const input = z.object({
     .min(1)
     .optional()
     .describe(
-      `markets, book, candles, funding: a builder dex's name (\`xyz\`), exactly as method dexs lists it; left out, the venue's own dex. With a bare \`coin\` it makes \`<dex>:<COIN>\`. account: read the perp state of only this builder dex beside the venue's own; left out, the builder dexs are read up to ${MAX_BUILDER_DEXS} a call. orders: the builder dex whose open orders are read; left out, the venue's own dex's (which hold the spot orders). Not with \`order\` or \`history\`. fills, payments: only to name a \`coin\` (a bare \`coin\` with it makes \`<dex>:<COIN>\`); not without \`coin\`.`,
+      `markets, book, candles, funding: a builder dex's name (\`xyz\`), exactly as method dexs lists it; left out, the venue's own dex. With a bare \`coin\` it makes \`<dex>:<COIN>\`. account: read the perp state of only this builder dex beside the venue's own; left out, the builder dexs are read up to ${MAX_BUILDER_DEXS} a call. orders: the builder dex whose open orders are read; left out, the venue's own dex's (which hold the spot orders). Not with \`order\` or \`history\`. fills, payments, review: only to name a \`coin\` (a bare \`coin\` with it makes \`<dex>:<COIN>\`); not without \`coin\`.`,
     ),
   coin: z
     .string()
     .min(1)
     .optional()
     .describe(
-      "markets: one perp market, named as the venue names it (`BTC`, `xyz:GOLD`, or `GOLD` with `dex`); a delisted one is returned too. spots: one pair, `BASE/QUOTE` by its tokens' exact names, case included (`PURR/USDC`), or `@N` by its index (`@0` is the pair the venue calls PURR/USDC); a bare ticker is refused with candidates. Takes no sort, limit or quote. book, candles: required; a perp named as for markets or a spot pair named as for spots (with no `dex`). funding: required; a perp named as for markets. fills: optional; keep only the fills of this market, a perp named as for markets or a spot pair named as for spots. payments: optional; keep only the payments of this perp, named as for markets (a spot pair is refused).",
+      "markets: one perp market, named as the venue names it (`BTC`, `xyz:GOLD`, or `GOLD` with `dex`); a delisted one is returned too. spots: one pair, `BASE/QUOTE` by its tokens' exact names, case included (`PURR/USDC`), or `@N` by its index (`@0` is the pair the venue calls PURR/USDC); a bare ticker is refused with candidates. Takes no sort, limit or quote. book, candles: required; a perp named as for markets or a spot pair named as for spots (with no `dex`). funding: required; a perp named as for markets. fills: optional; keep only the fills of this market, a perp named as for markets or a spot pair named as for spots. payments: optional; keep only the payments of this perp, named as for markets (a spot pair is refused). review: optional; review only this market, a perp named as for markets or a spot pair named as for spots (a spot pair has no funding).",
     ),
   quote: z
     .string()
@@ -156,14 +159,14 @@ export const input = z.object({
     .min(1)
     .optional()
     .describe(
-      "candles, funding: where the window starts, an ISO 8601 date (`2026-12-01`, midnight UTC) or date-time with a zone (`2026-12-01T06:30:00Z`, `2026-12-01T15:30:00+09:00`); never a bare number. Left out, the window is one page before `end`. fills, payments, ledger: the same form, to the millisecond if you like; the window reads forward from here, oldest first. Left out: fills reads the newest fills instead of a window; payments, 24 hours before `end`; ledger, 30 days before `end`.",
+      `candles, funding: where the window starts, an ISO 8601 date (\`2026-12-01\`, midnight UTC) or date-time with a zone (\`2026-12-01T06:30:00Z\`, \`2026-12-01T15:30:00+09:00\`); never a bare number. Left out, the window is one page before \`end\`. fills, payments, ledger: the same form, to the millisecond if you like; the window reads forward from here, oldest first. Left out: fills reads the newest fills instead of a window; payments, 24 hours before \`end\`; ledger, 30 days before \`end\`. review: the same form; left out, ${REVIEW_LOOKBACK_DAYS} days before \`end\`.`,
     ),
   end: z
     .string()
     .min(1)
     .optional()
     .describe(
-      "candles, funding: where the window ends, in the form of `start`; left out, now. Not with `cursor`, which holds it. fills (only with `start`), payments, ledger: the same; both ends of a window are inclusive.",
+      "candles, funding: where the window ends, in the form of `start`; left out, now. Not with `cursor`, which holds it. fills (only with `start`), payments, ledger, review: the same; both ends of a window are inclusive.",
     ),
   cursor: z
     .string()
@@ -177,7 +180,7 @@ export const input = z.object({
     .min(1)
     .optional()
     .describe(
-      "account, orders: required; the account's EVM address, `0x` and 40 hex digits. All lower or all upper case is taken as it is; mixed case must carry its EIP-55 checksum. Returned in EIP-55 form. An address the venue has never seen, and an agent wallet's, read as empty, not as an error. fills, payments, ledger, performance: required, the same.",
+      "account, orders: required; the account's EVM address, `0x` and 40 hex digits. All lower or all upper case is taken as it is; mixed case must carry its EIP-55 checksum. Returned in EIP-55 form. An address the venue has never seen, and an agent wallet's, read as empty, not as an error. fills, payments, ledger, performance, review: required, the same.",
     ),
   order: z
     .string()
