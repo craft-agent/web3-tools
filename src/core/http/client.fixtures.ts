@@ -22,6 +22,11 @@ export function route(path: string, handler: FakeHttpHandler): Record<string, Fa
   return { [routeKey("GET", HOST, path)]: handler }
 }
 
+/** One route of the fake `Sourcify` host: a POST to `path`. */
+export function postRoute(path: string, handler: FakeHttpHandler): Record<string, FakeHttpHandler> {
+  return { [routeKey("POST", HOST, path)]: handler }
+}
+
 /** `Sourcify` at `/server` on the fake host answering `routes`. */
 export function service(
   routes: Record<string, FakeHttpHandler>,
