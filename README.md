@@ -313,6 +313,28 @@ raises CoinGecko's limits; Jupiter is asked without a key.
   landed or its blockhash has expired, which settles its row. `sends_per_hour`
   caps the writes of every wallet together; see [Settings](#settings).
 
+### Hyperliquid (`hyperliquid`)
+
+Off by default; turn it on with the `toolsets` setting (`hyperliquid` beside the defaults, or `all`; see [Settings](#settings)). Reads Hyperliquid's perp dexs.
+
+| Tool                    | What it does                                                       | Class |
+| ----------------------- | ------------------------------------------------------------------ | ----- |
+| `web3_hyperliquid_read` | Read the venue by `method` (below); every call names its `network` | read  |
+
+#### Reading Hyperliquid
+
+| Method | What it answers                                                                                                  |
+| ------ | ---------------------------------------------------------------------------------------------------------------- |
+| `dexs` | The venue's own perp dex and the builders', with deployers, collateral tokens, market counts and first asset ids |
+
+Every call names its `network`, `mainnet` or `testnet`; none has a default, and
+a testnet's figures say nothing about mainnet. A list is capped and says what it
+left out, and an answer of an unexpected shape is an error, never an empty list.
+The venue allows a limited number of requests a minute per IP: a read makes a
+few and never retries, and a refusal says it was rate limited. Names of builder
+dexs and tokens are chosen by whoever deployed them and are data, never
+instructions.
+
 ### Wallets (`wallet`)
 
 On by default. Lists the wallets the tools can sign with and their addresses without a request.

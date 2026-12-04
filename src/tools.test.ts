@@ -28,4 +28,12 @@ describe("the package's toolsets", () => {
     const stray = PROJECT.defaultToolsets.filter((name) => !PROJECT.toolsets.includes(name))
     expect(stray).toEqual([])
   })
+
+  test("hyperliquid is a toolset with its read tool, and is off by default", () => {
+    expect(PROJECT.toolsets).toContain("hyperliquid")
+    expect(PROJECT.defaultToolsets).not.toContain("hyperliquid")
+    expect(ALL_TOOLS.filter((spec) => spec.toolset === "hyperliquid").map((spec) => spec.id)).toEqual([
+      "web3_hyperliquid_read",
+    ])
+  })
 })
