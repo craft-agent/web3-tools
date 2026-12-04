@@ -609,6 +609,12 @@ and every entry point checks them the same way.
 - **Every call names its chain or network; none has a default.** A figure
   from a testnet is never evidence about its mainnet, and a default would make
   the same call mean different things on different machines.
+- **Hyperliquid's two networks come from one table too** (`mainnet`,
+  `testnet`, in `src/core/chains/hyperliquid.ts`), each with its API base and
+  explorer. A call names the network by its key and never passes an endpoint,
+  so it cannot be pointed at a server that pretends to be the venue; the
+  testnet is a different venue with its own markets and tokens, and no figure
+  of one is evidence about the other.
 - **Each EVM chain carries the fee model it charges beyond gas** (an L1 data
   fee, an operator fee), so a fee ceiling covers what the chain will really
   take.
@@ -683,7 +689,8 @@ and every entry point checks them the same way.
   negative answer ("unverified", "no price", "no approvals"): a result that
   is silent about a failure reads as an answer.
 - **Outside services go through one HTTP client**: CoinGecko and Jupiter
-  (prices), Sourcify and Etherscan (verified sources). It has the RPC client's
+  (prices), Sourcify and Etherscan (verified sources) and the Hyperliquid
+  venue. The client has a GET and a JSON POST, and both have the RPC client's
   safeguards, since both are one transport: no redirect followed, a time
   limit with cancellation, a byte cap, keys masked, failures mapped to the
   error codes. A tool never calls `fetch` itself. Keys are optional, and a
@@ -693,6 +700,35 @@ and every entry point checks them the same way.
   since a key may be in it, and an error names the service (`Sourcify`).
   Jupiter is reached keyless, like the others, and its keyless rate (one
   request every two seconds) is why a call makes one request to it.
+- **The venue is read through the one HTTP client**, by a JSON POST with the
+  same safeguards, so a read of Hyperliquid fails and is masked like any other
+  service. Messages name the network (`Hyperliquid`, `Hyperliquid testnet`),
+  never the endpoint, and a rate limit says so (`rate_limited`). A read makes a
+  fixed, small number of requests and never retries: the venue budgets requests
+  by weight per IP, so a retry spends what the next read needs and a loop of
+  them would keep the caller locked out.
+- **An answer of the wrong shape is an error, never an empty list.** Every
+  answer is checked against the shape the read uses; one that does not fit
+  (a missing or mistyped field that is used, `null` where a listing belongs) is
+  `upstream_error` saying the venue answered something unexpected, without
+  quoting it, since it is text from strangers and can be large. A list read as
+  empty says the account has nothing, which is a claim the read cannot make
+  from an answer it could not read. Keys the read does not use are ignored, so
+  the venue adding one breaks nothing.
+- **A name is found in the venue's listing before the venue is asked about
+  it.** The venue answers an unknown coin or dex with HTTP 500 and `null`,
+  which would read as the venue failing and send the caller to wait for a
+  fix. The read looks the name up in the listing it already holds, and one that
+  is not there is `not_found` (see "Errors"), naming what to list to see the
+  names there are.
+- **A listing and its figures are joined by name or by the index the venue
+  gives, never by position.** A token is found by its `index`, which is not its
+  place in the list; where the venue gives only the order (a dex's markets
+  against the dex list), the read first checks what it can, that the lengths
+  agree and that each name fits its place, and fails as `upstream_error`
+  otherwise, never guessing. An asset id is computed from the index the venue
+  gives (`100000 + dex index × 10000 + index` on a builder dex) and never
+  stored, since a stored id goes wrong when the venue's listing changes.
 - **A price is an estimate.** Every price carries its source (`CoinGecko`,
   whose terms require that credit, or `Jupiter`) and the time the source
   gives, so no figure reads as the chain's own. A testnet has no price, since
