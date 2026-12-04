@@ -20,4 +20,12 @@ export const INFO_HANDLERS: Readonly<Record<string, FakeInfoHandler>> = {
   perpDexs: { answer: (state) => ({ json: state.perpDexs() }) },
   allPerpMetas: { answer: (state) => ({ json: state.allPerpMetas() }) },
   spotMeta: { answer: (state) => ({ json: state.spotMeta() }) },
+  metaAndAssetCtxs: {
+    answer: (state, body) => {
+      const dex = body.dex === undefined ? null : body.dex
+      const answer = typeof dex === "string" || dex === null ? state.metaAndAssetCtxs(dex) : undefined
+      return answer === undefined ? UNKNOWN_NAME : { json: answer }
+    },
+  },
+  spotMetaAndAssetCtxs: { answer: (state) => ({ json: state.spotMetaAndAssetCtxs() }) },
 }

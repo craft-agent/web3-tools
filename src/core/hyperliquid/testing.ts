@@ -6,6 +6,7 @@ import { untilAborted } from "../rpc/testing"
 import { INFO_HANDLERS, type FakeInfoHandler } from "./testing.handlers"
 import { FakeNetworkState } from "./testing.state"
 
+export * from "./testing.figures"
 export * from "./testing.handlers"
 export * from "./testing.state"
 
