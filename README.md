@@ -315,7 +315,7 @@ raises CoinGecko's limits; Jupiter is asked without a key.
 
 ### Hyperliquid (`hyperliquid`)
 
-Off by default; turn it on with the `toolsets` setting (`hyperliquid` beside the defaults, or `all`; see [Settings](#settings)). Reads Hyperliquid's perp dexs, perp markets and spot pairs, one market's book, candles and funding, an address's account, orders, fills, funding payments, ledger and performance, and a review of what an address did over a window. It also cancels open orders of a labelled wallet, places market and limit orders on a perp or a spot pair, with optional take-profit and stop-loss legs on a perp, reduces a perp position with orders that can only reduce it, replaces a resting limit order with a new price and size, and sets a perp market's leverage or moves the isolated margin of a position.
+Off by default; turn it on with the `toolsets` setting (`hyperliquid` beside the defaults, or `all`; see [Settings](#settings)). Reads Hyperliquid's perp dexs, perp markets and spot pairs, one market's book, candles and funding, an address's account, orders, fills, funding payments, ledger and performance, and a review of what an address did over a window. It also cancels open orders of a labelled wallet, places market and limit orders on a perp or a spot pair, with optional take-profit and stop-loss legs on a perp, reduces a perp position with orders that can only reduce it, replaces a resting limit order with a new price and size, and sets a perp market's leverage or moves the isolated margin of a position. It also moves funds: withdraws USDC to an EVM chain through Circle's CCTP, sends USDC or a spot token to another Hyperliquid account, and transfers USDC between the account's own spot and perp balances.
 
 | Tool                        | What it does                                                                                                                                                                                                                                                                                                                      | Class          |
 | --------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------- |
@@ -325,6 +325,7 @@ Off by default; turn it on with the `toolsets` setting (`hyperliquid` beside the
 | `web3_hyperliquid_reduce`   | Reduce a perp position with orders that are reduce-only on a perp: a `close` at a worst price, a reduce-only `limit` order, or a take-profit and stop-loss (`tpsl`) on the whole position; `side` is the one that reduces the position and `size` at most its size; takes no fee; the venue's status for each order is the result | add            |
 | `web3_hyperliquid_modify`   | Replace one resting limit order, by order id or client order id, with a new price and size; the order keeps its side, time in force and reduce-only flag, and gets new ids; takes no fee; the venue's status for the new order is the result                                                                                      | administrative |
 | `web3_hyperliquid_leverage` | Set a perp market's leverage (a whole number from 1, cross or isolated, up to the market's maximum) or add or remove isolated margin of a position (an amount with at most 6 decimals); every leverage change counts as adding exposure; takes no fee; a bare ok is the result                                                    | administrative |
+| `web3_hyperliquid_move`     | Move funds: `withdraw` USDC to an EVM chain (`chain`, `to`, `max_fee` for Circle's forwarding fee), `send` USDC or a spot `token` (by id) to another Hyperliquid account, or `transfer` USDC between the account's own spot and perp balances; a bare ok is the result                                                            | administrative |
 
 #### Reading Hyperliquid
 
@@ -487,9 +488,52 @@ cannot tell from a window with no fills. `coin` (a perp or a spot pair; `dex`
 only to name it) reviews one market; a spot pair has no funding, so its review
 asks for none, and `coverage.payments` and the funding total are null.
 
+#### Moving funds on Hyperliquid
+
+`web3_hyperliquid_move` has three kinds, and every call names its `network` and
+asks the person first. Read `account` before it: the account's mode (standard,
+or unified or portfolio margin, which keep one balance for spot and perp)
+decides how a move is signed, and it is pinned with the prompt.
+
+- **`withdraw`** sends USDC to `to` on `chain` through Circle's CCTP, never the
+  venue's old bridge. `chain` is a key of the CCTP table that pairs with the
+  network (`arbitrum` or `base` on mainnet, `base-sepolia` on testnet); one that
+  does not is refused, listing those that do. Circle's forwarding fee comes out
+  of the amount: `max_fee` is the most it may be, in USDC's smallest unit,
+  checked when the prompt is drawn and again before signing. The fee is read
+  from Circle's deposit wallet on HyperEVM, which is read for that and for
+  deposits and is no chain a call can name. The venue also takes about a cent
+  for running the burn, outside the amount, so the balance must hold the amount
+  and 0.05 USDC more. The result's `arrives` is the amount less the fee read.
+- **`send`** sends USDC, or the spot token whose id is `token` (never its
+  name), to another Hyperliquid account: a 0x address that is not the wallet
+  itself, the zero address or the old bridge. A destination the venue has never
+  seen is opened by the send, which costs 1 USDC: taken from the amount of a USDC
+  send from a standard account, and beside the amount for any other send. The
+  prompt says so.
+- **`transfer`** moves USDC between the account's own spot and perp balances; a
+  unified account has nothing to move and is refused.
+- **A move that got no answer is `unknown`.** Nothing is repeated blindly: the
+  next move of the wallet first looks a withdrawal or a send of a token up in the
+  account's own ledger at the venue, by its nonce and by nothing else: an entry of
+  the venue's with another nonce, such as another client's identical move, is not
+  it. Found, its row is `confirmed`. A send of USDC from a standard account and a
+  transfer leave no nonce in that ledger, so they are never found there. Past the
+  venue's two days for a nonce, or after a hundred later nonces, a row can no
+  longer be taken and is `rejected`; otherwise the new move is signed with the old
+  nonce, which the venue takes once, so at most one of the two is taken. Read
+  `ledger` and `account` to see which. The very same move again while the earlier
+  one is open is refused as `stale`, with the time two days after the earlier
+  one's nonce, from which it can be made again. An order runs while a move is
+  unanswered, and the other way round.
+- **A withdrawal and a send count in `sends_per_hour`**, as what leaves a wallet;
+  a transfer does not.
+
 #### Delegating Hyperliquid orders
 
 A grant over `web3_hyperliquid_order` (see [Writes no one is there to approve](#writes-no-one-is-there-to-approve)) can set four bounds, each checked when the call is made. `market` names the markets by path (`testnet/perp/BTC`, `mainnet/dex/xyz`, `mainnet/spot`). `notional` is the most one order may cost, in whole units of the token its market settles in: its size times the higher of its price and the market's, rounded up; nothing is converted between tokens, so a grant that names markets of two tokens bounds each in its own. `leverage` is the highest the wallet may have set on the market. `exposure` is the most the wallet may hold on the order's dex once the order is placed, in whole units of that dex's token: its positions, its open orders that are not reduce-only and the order itself, whoever opened them. Exposure is read from the venue when the grant is checked, so it is a check at one moment and not a guarantee: an order or a fill from elsewhere can land before the venue takes the action. A spot order has no position to count, so no grant that sets `exposure` covers one. If the venue cannot be read, a grant that sets a bound refuses the call. A grant that sets no bound covers every order on its targets, whatever its size, so set them. What can only reduce exposure is delegated by a grant over a tool that can only reduce it: the cancel, and `web3_hyperliquid_reduce`, whose orders are all reduce-only on a perp. A grant over the reduce can set `market` and `notional` (its size times the higher of the price it trades at and the market's, rounded up). A grant over `web3_hyperliquid_modify` can set `market`, `notional`, `leverage` and `exposure` as for an order (the order it replaces is taken off what the wallet holds) and `increase`: set to `false`, it covers only modifies of reduce-only orders on a perp. A grant over `web3_hyperliquid_leverage` can set `market`, `leverage` (the leverage a change sets; 0 for a margin change), `margin` (the margin a change removes, in whole units of the token its market settles in, rounded up; 0 for margin added and for a leverage change) and `increase`: set to `false`, it covers only adding isolated margin, since every leverage change and every removal of margin counts as adding exposure. A margin change that got no answer holds this wallet's next margin change until it can no longer be taken; a leverage change holds nothing.
+
+A grant over `web3_hyperliquid_move` can set five bounds. `kind` is the kinds of move allowed. `recipient` is where funds may go, in lower case: `<chain>/<address>` for a withdrawal, `<network>/<address>` for a send and `<network>/self` for a transfer, which stays in the account; `base-sepolia` or `testnet` alone covers every address there. `token` is `USDC` or a spot token's id, matched exactly. `amount` is the most a move may move, in whole units of its token, rounded up, and `max_fee` the highest `max_fee` a withdrawal may give, in USDC's smallest unit (0 for a send and a transfer). If the venue or HyperEVM cannot be read, the call has no measure and the call fails.
 
 ### Wallets (`wallet`)
 
@@ -684,7 +728,7 @@ variable, and an option or setting wins over the variable too.
 | `emoji`           | —                  | —                           | Hermes only: the emoji shown beside each toolset, by toolset name (`""` for none)                                         |
 | `require_plugins` | —                  | —                           | Hermes only: the plugins that must be loaded; while one is not, every write is refused before it is approved              |
 | `state_dir`       | `--state-dir`      | `WEB3_TOOLS_STATE_DIR`      | every wallet's file and the ledger; default `$XDG_STATE_HOME/web3-tools`, else `~/.local/state/web3-tools`                |
-| `sends_per_hour`  | `--sends-per-hour` | `WEB3_TOOLS_SENDS_PER_HOUR` | the most writes of every wallet together in an hour; unset by default, for no limit                                       |
+| `sends_per_hour`  | `--sends-per-hour` | `WEB3_TOOLS_SENDS_PER_HOUR` | the most writes of every wallet together in an hour (on Hyperliquid, a withdrawal or a send); unset by default, no limit  |
 
 ### Wallets and providers
 
@@ -712,7 +756,9 @@ phrase is backed up. An agent never asks for, reads or repeats a phrase or key.
 
 Each chain is read through its public endpoint unless a provider's key is
 set: `ALCHEMY_API_KEY` for EVM chains and `HELIUS_API_KEY` for Solana.
-Codex forwards both with the settings' variables.
+Codex forwards both with the settings' variables. HyperEVM, which a Hyperliquid
+withdrawal's fee is read from, is no chain a call can name; the same key serves
+it.
 
 `WEB3_TOOLS_GRANT_KEY` is a variable only, never a flag or a plugin
 option. Use at least 32 characters, for example from `openssl rand -hex 32`,
