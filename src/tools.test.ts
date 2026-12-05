@@ -29,12 +29,13 @@ describe("the package's toolsets", () => {
     expect(stray).toEqual([])
   })
 
-  test("hyperliquid is a toolset with its read and cancel tools, and is off by default", () => {
+  test("hyperliquid is a toolset with its read, cancel and order tools, and is off by default", () => {
     expect(PROJECT.toolsets).toContain("hyperliquid")
     expect(PROJECT.defaultToolsets).not.toContain("hyperliquid")
     expect(ALL_TOOLS.filter((spec) => spec.toolset === "hyperliquid").map((spec) => spec.id)).toEqual([
       "web3_hyperliquid_read",
       "web3_hyperliquid_cancel",
+      "web3_hyperliquid_order",
     ])
   })
 })

@@ -11,6 +11,7 @@ provides_tools:
   - web3_grant_read
   - web3_grant_revoke
   - web3_hyperliquid_cancel
+  - web3_hyperliquid_order
   - web3_hyperliquid_read
   - web3_solana_read
   - web3_solana_revoke
