@@ -56,8 +56,21 @@ const spotBalanceSchema = z.looseObject({
   entryNtl: decimalAnswer,
 })
 
-/** `spotClearinghouseState`: the spot balances; a special balance may carry no token index. */
-export const spotStateAnswer = z.looseObject({ balances: z.array(spotBalanceSchema) })
+/**
+ * `spotClearinghouseState`: the spot balances; a special balance may carry no token index. An account that keeps one
+ * balance for spot and perp also gets what is available of each token after maintenance, as `[token index, figure]`
+ * pairs; a list that does not read as that is taken for no list, since a move only holds itself to it.
+ */
+export const spotStateAnswer = z.looseObject({
+  balances: z.array(spotBalanceSchema),
+  tokenToAvailableAfterMaintenance: z
+    .array(z.tuple([z.number().int().nonnegative(), decimalAnswer]))
+    .optional()
+    .catch(undefined),
+})
+
+/** The answer of `spotClearinghouseState`. */
+export type SpotStateAnswer = z.output<typeof spotStateAnswer>
 
 /** One balance of `spotClearinghouseState`. */
 export type SpotBalanceAnswer = z.output<typeof spotBalanceSchema>
