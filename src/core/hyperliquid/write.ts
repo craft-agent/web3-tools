@@ -41,7 +41,7 @@ export function venueEnv(networkKey: string, ctx: ToolContext, deps: VenueDeps):
  * wait for: the venue's answer is the outcome. A request it did not take up and an answer of `err` are thrown;
  * anything the venue took, or that left no readable answer, is returned. Nothing after the row is written throws.
  * `hold` is what an earlier action of the sender that got no answer does to this write (see `venueDriver`): an
- * order's is held by orders, a margin change's by margin changes, a cancel's by nothing.
+ * order's is held by orders, a margin change's by margin changes, a move's by moves, a cancel's by nothing.
  */
 export async function runVenueWrite(
   spec: Pick<ToolSpec, "id" | "class">,

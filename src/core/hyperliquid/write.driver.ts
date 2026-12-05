@@ -7,11 +7,13 @@ import { isoTimeMs } from "../time"
 import { settleQuietly, type SignedWrite, type WriteDriver } from "../write/pipeline"
 import { quotedText } from "../write/quote"
 import type { WriteEnv, WritePlan } from "../write/types"
-import { l1ActionWire, type L1Action } from "./action"
+import { isL1Action, type VenueAction } from "./action"
 import { noneTookEffect, parseExchangeAnswer, type ExchangeAnswer } from "./exchange.answer"
-import { carriesCloids, CLOID_LEDGER_KINDS, cloidOf, withCloids, withoutCloids } from "./order.cloid"
+import { carriesCloids, CLOID_LEDGER_KINDS, cloidOf, withCloids } from "./order.cloid"
 import { lookUpOrder } from "./order.lookup"
 import type { Venue } from "./venue"
+import { NONCE_WINDOW_MS, resolveHeldMoves, settleSuperseded } from "./write.moves"
+import { plannedWire } from "./write.wire"
 
 /** How long after its nonce an L1 action is taken, in milliseconds: the venue refuses it past `expiresAfter`. */
 export const ACTION_VALIDITY_MS = 60_000
@@ -28,9 +30,12 @@ const GONE_NOTE = "The venue does not know the order and it has expired, so it c
  * What holds a write back, which is what an earlier action of the sender that got no answer does to it: nothing (`none`,
  * a cancel's and a leverage change's case); an earlier order, reduce or modify, whose client order ids settle it by
  * lookup (`orders`); or an earlier row of one of the named `kinds`, which has no id to look up and so holds the write
- * until its time has passed (`kinds`, a margin change's case).
+ * until its time has passed (`kinds`, a margin change's case); or an earlier move (a withdrawal, a send or a transfer),
+ * which a user-signed action has no expiry or id to settle by, so the next move takes its nonce over unless the venue's
+ * ledger shows it (`moves`; `capped` is whether the write counts in `sends_per_hour`, as a withdrawal and a send do).
  */
-export type Hold = { by: "none" } | { by: "orders" } | { by: "kinds"; kinds: readonly string[] }
+export type Hold =
+  { by: "none" } | { by: "orders" } | { by: "kinds"; kinds: readonly string[] } | { by: "moves"; capped: boolean }
 
 /** A write that nothing holds back. */
 export const NOT_HELD: Hold = { by: "none" }
@@ -39,7 +44,18 @@ export const NOT_HELD: Hold = { by: "none" }
 export const HELD_BY_ORDERS: Hold = { by: "orders" }
 
 /** What a venue write signs and records: who signs, what the ledger holds of it, the network and the action. */
-export type VenuePlan = WritePlan & { network: HyperliquidNetworkKey; action: L1Action }
+export type VenuePlan = WritePlan & { network: HyperliquidNetworkKey; action: VenueAction }
+
+/**
+ * What resolving a sender's open rows leaves for signing: the least nonce the next action takes (`floor`), and, for a
+ * move that an unanswered one holds, the nonce of that one, which the next move is signed with instead of a fresh one.
+ */
+type VenueOpen = {
+  floor: number | undefined
+  takeOver: number | undefined
+  /** The row of the hash, when the ledger has seen it: a hash the ledger has seen is never posted again. */
+  seen: (hash: string) => LedgerRow | undefined
+}
 
 /** What a venue write reaches the venue and the wallets through: the venue of one network, and the call's runtime and state directory. */
 export type VenueEnv = WriteEnv & { venue: Venue }
@@ -56,12 +72,9 @@ export type VenueOutcome = (typeof VENUE_OUTCOMES)[number]
  */
 export type Posted = { row: LedgerRow | undefined; outcome: VenueOutcome; answer: ExchangeAnswer | null }
 
-/**
- * The wire of a plan's action as a string, which is what is signed and so what must not change between approval and
- * run. The client order ids of an order action come with the nonce, so they are not part of it.
- */
-function wireOf({ action }: VenuePlan): string {
-  return JSON.stringify(l1ActionWire(withoutCloids(action)))
+/** The time, in milliseconds, after which an L1 action signed with `nonce` can no longer be taken: its expiry and the clocks' slack have passed. */
+function goneAfter(nonce: number): number {
+  return nonce + ACTION_VALIDITY_MS + CLOCK_SLACK_MS
 }
 
 /**
@@ -98,7 +111,7 @@ async function resolveHeldRows(ledger: Ledger, venue: Venue, chain: string, send
       await ledger.settle(row.id, { outcome: "confirmed" })
       continue
     }
-    const retryAfter = nonce + ACTION_VALIDITY_MS + CLOCK_SLACK_MS
+    const retryAfter = goneAfter(nonce)
     if (venue.now() <= retryAfter) {
       const time = isoTimeMs(retryAfter)
       throw new ToolError(
@@ -122,7 +135,7 @@ function holdByKinds(ledger: Ledger, venue: Venue, chain: string, sender: string
     if (row.nonce === null) {
       throw new ToolError("internal_error", `The ledger row ${row.id} is a ${row.kind} change with no nonce.`)
     }
-    const retryAfter = Number(row.nonce) + ACTION_VALIDITY_MS + CLOCK_SLACK_MS
+    const retryAfter = goneAfter(Number(row.nonce))
     if (venue.now() <= retryAfter) {
       const time = isoTimeMs(retryAfter)
       throw new ToolError(
@@ -153,7 +166,8 @@ function refusedError(venue: Venue, row: LedgerRow, sentence: string): ToolError
  * and an answer of `err` settle the row `rejected` and are returned as the error to throw. An answer that lists
  * statuses settles it `confirmed`, or `rejected` when every status is an error. Anything else (a 5xx, a time out,
  * a failed connection, a body that is not an answer this reads, a cancellation) leaves it `unknown`, since the action
- * may have been taken. Never throws.
+ * may have been taken. A move signed with the nonce of an earlier one that the venue then takes settles that one, and any
+ * other with the same nonce, `rejected` (`takenOver`). Never throws.
  */
 async function broadcast(
   ledger: Ledger,
@@ -161,6 +175,7 @@ async function broadcast(
   row: LedgerRow,
   signed: SignedVenueAction,
   posted: Posted,
+  takenOver: boolean,
 ): Promise<ToolError | undefined> {
   let post
   try {
@@ -185,18 +200,20 @@ async function broadcast(
   await settle(ledger, row, outcome === "rejected" ? { outcome, note: NO_EFFECT_NOTE } : { outcome }, posted)
   posted.outcome = outcome
   posted.answer = answer
+  if (outcome === "confirmed" && takenOver) await settleSuperseded(ledger, row)
   return undefined
 }
 
 /**
- * Takes the nonce, the time in milliseconds or `floor` when the clock has not passed it, and signs the action with
- * an expiry a minute after it, each order of an order action with the client order id its place and the nonce give.
- * A call cancelled by now signs nothing.
+ * Takes the nonce, which is `takeOver` when a move holds on to one, else the time in milliseconds or `floor` when the
+ * clock has not passed it. An L1 action is signed with an expiry a minute after it, each order of an order action with
+ * the client order id its place and the nonce give; a user-signed one has no expiry. A call cancelled by now signs
+ * nothing.
  */
 async function signAction(
   env: VenueEnv,
   plan: VenuePlan,
-  floor: number | undefined,
+  { floor, takeOver, seen }: VenueOpen,
   posted: Posted,
 ): Promise<SignedWrite> {
   const { venue, runtime, stateDir } = env
@@ -204,24 +221,35 @@ async function signAction(
     throw new ToolError("internal_error", `A plan for ${plan.network} was given the venue of ${venue.network.key}.`)
   }
   venue.throwIfAborted()
-  const nonce = Math.max(venue.now(), floor ?? 0)
+  const nonce = takeOver ?? Math.max(venue.now(), floor ?? 0)
   const { action } = plan
   const signed = await signVenueAction(
     plan.sender,
-    {
-      network: plan.network,
-      nonce,
-      expiresAfter: nonce + ACTION_VALIDITY_MS,
-      action: carriesCloids(action) ? withCloids(action, plan.sender.address, nonce) : action,
-    },
+    isL1Action(action)
+      ? {
+          network: plan.network,
+          nonce,
+          expiresAfter: nonce + ACTION_VALIDITY_MS,
+          action: carriesCloids(action) ? withCloids(action, plan.sender.address, nonce) : action,
+        }
+      : { network: plan.network, nonce, action },
     runtime,
     stateDir,
   )
+  const earlier = takeOver === undefined ? undefined : seen(signed.hash)
+  if (earlier !== undefined) {
+    const tryAgainAfter = isoTimeMs(Number(earlier.nonce) + NONCE_WINDOW_MS)
+    throw new ToolError(
+      "stale",
+      `This is the very move an earlier call of this wallet on ${venue.network.name} signed and got no answer for (hash ${signed.hash}). Nothing was posted, since a hash the ledger has seen is never posted again. Read the account's ledger and balances with web3_hyperliquid_read (methods ledger and account) to see whether it was taken. The same move can be made again after ${tryAgainAfter}, when the earlier one can no longer be taken.`,
+      { details: { ledger_row: earlier.id, hash: signed.hash, try_again_after: tryAgainAfter } },
+    )
+  }
   return {
     hash: signed.hash,
     nonce: String(nonce),
     last_valid_height: null,
-    broadcast: (ledger, row) => broadcast(ledger, env, row, signed, posted),
+    broadcast: (ledger, row) => broadcast(ledger, env, row, signed, posted, takeOver !== undefined),
   }
 }
 
@@ -230,24 +258,27 @@ async function signAction(
  * holds the write back is settled first: a write held by orders (an order) settles the sender's open order rows, or is
  * refused while one cannot be told (see `resolveHeldRows`); one held by kinds (a margin change) is refused while a
  * row of those kinds can still be taken (see `holdByKinds`); one that is not held (a cancel) looks nothing up and
- * settles nothing, so an `unknown` row stays so. The cap of `sends_per_hour` is not checked, since no venue action
- * moves funds. `posted` receives what the post came to.
+ * settles nothing, so an `unknown` row stays so; one held by moves (a withdrawal, a send, a transfer) settles the
+ * sender's open move rows as far as it can be told and signs with the nonce of the lowest that stays open (see
+ * `resolveHeldMoves`). The cap of `sends_per_hour` is checked only for a write held by moves that says it counts,
+ * since only a withdrawal and a send move funds out of the account. `posted` receives what the post came to.
  */
-export function venueDriver(env: VenueEnv, posted: Posted, hold: Hold): WriteDriver<VenuePlan, number | undefined> {
+export function venueDriver(env: VenueEnv, posted: Posted, hold: Hold): WriteDriver<VenuePlan, VenueOpen> {
   const chain = env.venue.network.key
   return {
     family: "hyperliquid",
     chain,
-    capped: false,
+    capped: hold.by === "moves" && hold.capped,
     resolveOpenRows: async (ledger, sender) => {
       if (hold.by === "orders") await resolveHeldRows(ledger, env.venue, chain, sender)
       if (hold.by === "kinds") holdByKinds(ledger, env.venue, chain, sender, hold.kinds)
-      return nonceFloor(ledger, chain, sender)
+      const takeOver = hold.by === "moves" ? await resolveHeldMoves(ledger, env.venue, chain, sender) : undefined
+      return { floor: nonceFloor(ledger, chain, sender), takeOver, seen: (hash) => ledger.find(hash) }
     },
     isSamePlan: (confirmed, rebuilt) =>
       confirmed.network === rebuilt.network &&
       sameIdentifier("hyperliquid", confirmed.sender.address, rebuilt.sender.address) &&
-      wireOf(confirmed) === wireOf(rebuilt),
-    sign: (plan, floor) => signAction(env, plan, floor, posted),
+      plannedWire(confirmed.action, confirmed.network) === plannedWire(rebuilt.action, rebuilt.network),
+    sign: (plan, open) => signAction(env, plan, open, posted),
   }
 }
