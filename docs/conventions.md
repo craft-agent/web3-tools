@@ -1074,7 +1074,49 @@ and every entry point checks them the same way.
   look up and twice the margin could move; its row stays `unknown`, which is
   what is known. An unanswered leverage change holds nothing: setting it
   again sets the same.
-- **A venue action pays no fee**, so it takes no `max_fee`.
+- **Funds leave or move within an account by `web3_hyperliquid_move`**: a
+  withdrawal to an EVM chain, a send to another Hyperliquid address, or a
+  transfer between the account's own spot and perp balances. Which action a
+  move is depends on the account's mode, read when the prompt is drawn and
+  pinned with the action: a standard account sends USDC with `usdSend` from
+  its perp balance and a token with `spotSend`; a unified or portfolio-margin
+  account, where the venue refuses both, sends with `sendAsset` from its one
+  balance and has nothing to transfer between spot and perp.
+- **The venue's USDC is spot token 0, and any other token is named by its
+  id**, never by its name, which a deployer can reuse.
+- **A withdrawal is a CCTP burn to an EVM chain of the table**, never the
+  bridge the venue deprecated. Circle's forwarding fee comes out of the
+  amount and is read from its deposit wallet on HyperEVM; the signed action
+  carries no ceiling on it, so the call carries `max_fee` in USDC's smallest
+  unit, checked against the fee when the prompt is drawn and again before
+  signing. The venue takes about a cent more for running the burn, outside
+  the action, and a withdrawal that would leave less than that free is
+  refused.
+- **Opening an account at the destination costs 1 USDC**, which the prompt
+  names when the destination has none: a `usdSend` takes it from the amount,
+  the other sends take it beside the amount.
+- **A destination that cannot be meant is refused**: the zero address and
+  the venue's old bridge for any move, and the sender itself for a send. A
+  withdrawal to the wallet's own address on the chain is the usual one.
+- **HyperEVM is a table of its own and no chain a call can name.** It is
+  read for a withdrawal's fee and a deposit's contracts, and nothing is sent
+  from it.
+- **An unanswered move holds the next move**, and nothing else. A move takes
+  no expiry, so the next one first tries to learn what became of it: past the
+  venue's two days for a nonce, or once the venue has taken a hundred later
+  nonces of the signer, it can no longer be taken and its row is `rejected`;
+  found under its nonce in the account's own ledger at the venue, it is
+  `confirmed`. Only the nonce identifies it there: an entry with the same
+  amount and recipient could be another client's. Otherwise the new move is
+  signed with the old one's nonce, which the venue takes once, so at most
+  one of the two can ever be taken; when the venue takes the new one the old
+  row is `rejected`. A move that is the very one still unanswered would have
+  its hash, and a hash is posted once, so it is refused as `stale` until the
+  earlier one can no longer be taken.
+- **A withdrawal and a send count in `sends_per_hour`**, as what leaves a
+  wallet; a transfer between an account's own balances does not.
+- **A venue action pays the venue no fee to be taken**, so it takes no
+  `max_fee` for one. A withdrawal's `max_fee` is the ceiling on Circle's fee.
 
 ## The ledger
 
@@ -1119,7 +1161,8 @@ and every entry point checks them the same way.
   the venue refused it or none of its orders took effect, and stays `unknown`
   when no answer could be read. The row of an order, a cancel or a change of
   leverage or margin does not count in `sends_per_hour`, which caps what
-  leaves a wallet: none of them moves funds out of the account.
+  leaves a wallet: none of them moves funds out of the account. A
+  withdrawal's and a send's do.
 
 ## Approval prompts
 
@@ -1234,9 +1277,30 @@ worst` for a market order: the price the call carries, never the mid.
   - `Effect`: `increase` for a leverage change and for margin removed,
     `reduce` for margin added.
   - `Market`: as above.
-  - `Change`: `set leverage to <n>x, cross` or `isolated`; `add <amount>
-<token> to the isolated margin`; `remove <amount> <token> from the
-isolated margin`. What is set, never what it was: that is a read's.
+  - `Change`: `set leverage to <n>x, cross` or `isolated`; adding an amount
+    of the collateral token to the isolated margin; removing one from it.
+    What is set, never what it was: that is a read's.
+
+  `web3_hyperliquid_move`, a withdrawal:
+  - `Recipient`, `Own wallet`: as a send's on an EVM chain.
+  - `Chain`: the EVM chain the USDC arrives on, by its name.
+  - `Token`: `USDC`.
+  - `From`: `the perp balance` or `the spot balance`, by the account's mode.
+  - `Amount`: the amount that leaves the account.
+  - `Max fee`: the ceiling on Circle's forwarding fee, in USDC, and that it
+    is taken from the amount. Never the fee as read, which moves.
+
+  `web3_hyperliquid_move`, a send:
+  - `Recipient`, `Own wallet`: the destination's account on the venue.
+  - `Token`: `USDC`, or the token's id with the name it declares quoted.
+  - `From`: as above.
+  - `Opens an account`: only when the destination has none: `1 USDC`, and
+    whether it is taken from the amount or beside it.
+  - `Amount`.
+
+  `web3_hyperliquid_move`, a transfer:
+  - `Moves`: `from the spot balance to the perp balance`, or the reverse.
+  - `Amount`.
 
 ## Grants
 
