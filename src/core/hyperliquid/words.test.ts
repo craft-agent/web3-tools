@@ -4,6 +4,7 @@ import { EVM_TRANSLATIONS } from "../evm/words"
 import { mergeTranslations, translator, type Words } from "../words"
 import { addMarkets } from "./cancel.fixtures"
 import { CLOID_1, cancelArgs, cleanCancelRigs, makeCancelRig } from "./cancel.testing"
+import { allow, approveArgs, cleanRigs, depositArgs, makeDepositRig } from "./deposit.testing"
 import { leverageArgs, makeLeverageRig, marginArgs } from "./leverage.testing"
 import { OID_GOLD, OID_SPOT, makeModifyRig, modifyArgs } from "./modify.testing"
 import { makeMoveRig, NEW_DEST, PURR_ID, SAVINGS, sendArgs, transferArgs, withdrawArgs } from "./move.testing"
@@ -16,6 +17,7 @@ import { OWNER } from "./write.fixtures"
 afterEach(() => {
   cleanCancelRigs()
   cleanOrderRigs()
+  cleanRigs()
 })
 
 const JA = HYPERLIQUID_TRANSLATIONS.ja as Words
@@ -132,6 +134,17 @@ async function moveWords(): Promise<string[]> {
   return words
 }
 
+/** An approval, and a deposit to each balance, from an account that exists and from one the network has not seen. */
+async function depositWords(): Promise<string[]> {
+  const words = await wordsOf(makeDepositRig(), approveArgs())
+  const rig = makeDepositRig()
+  allow(rig, 10_000_000n)
+  words.push(...(await wordsOf(rig, depositArgs())), ...(await wordsOf(rig, depositArgs({ to: "spot" }))))
+  rig.fake.venue.testnet.account(OWNER).setRole("missing")
+  words.push(...(await wordsOf(rig, depositArgs())))
+  return words
+}
+
 async function promptWords(): Promise<Set<string>> {
   return new Set([
     ...(await cancelWords()),
@@ -140,6 +153,7 @@ async function promptWords(): Promise<Set<string>> {
     ...(await modifyWords()),
     ...(await leverageWords()),
     ...(await moveWords()),
+    ...(await depositWords()),
   ])
 }
 
@@ -186,6 +200,35 @@ describe("the Japanese words of the cancel, order, reduce, modify, leverage and 
       "Amount",
       "Max fee",
     ]) {
+      expect(english.has(text), text).toBe(true)
+      expect(Object.hasOwn(JA, text), text).toBe(false)
+    }
+  })
+
+  test("the deposit prompt draws every word of its own, takes the shared ones from the EVM table and reuses the move's", async () => {
+    const english = new Set(await depositWords())
+    for (const text of [
+      "Deposit USDC into Hyperliquid",
+      "About to deposit USDC into Hyperliquid",
+      "Approve {amount} USDC on {chain} for a Hyperliquid deposit",
+      "Deposit {amount} USDC from {chain} to {network}",
+      "Credits",
+      "Account",
+      "Approves",
+      "Circle fee",
+      "Opens an account",
+      "{address}, the TokenMessengerV2 of Circle's CCTP",
+      "{amount} USDC, for one deposit",
+      "this wallet's own Hyperliquid account, its perp balance",
+      "this wallet's own Hyperliquid account, its spot balance",
+      "{fee} USDC, taken from what arrives",
+      "at most {fee} USDC, taken from the amount",
+      "{amount} {token}",
+    ]) {
+      expect(english.has(text), text).toBe(true)
+      expect(Object.hasOwn(JA, text), text).toBe(true)
+    }
+    for (const text of ["Spender", "Token", "Amount", "Max fee", '{address} declaring the symbol "{symbol}"']) {
       expect(english.has(text), text).toBe(true)
       expect(Object.hasOwn(JA, text), text).toBe(false)
     }

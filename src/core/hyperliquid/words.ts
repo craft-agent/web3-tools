@@ -3,10 +3,11 @@ import type { Translations } from "../words"
 /**
  * The translations of the words of the Hyperliquid write tools' prompts (`web3_hyperliquid_cancel`,
  * `web3_hyperliquid_order`, `web3_hyperliquid_reduce`, `web3_hyperliquid_modify`, `web3_hyperliquid_leverage` and
- * `web3_hyperliquid_move`): their titles and intents, headline templates, fact labels, value templates and text labels,
- * each keyed by the English text the code writes. A translated template holds the placeholders of the English one. The
- * words the move prompt shares with the EVM send (the recipient, whether it is one of the person's own wallets, the
- * token, the amount and the fee ceiling) are in `EVM_TRANSLATIONS`.
+ * `web3_hyperliquid_move` and `web3_hyperliquid_deposit`): their titles and intents, headline templates, fact labels,
+ * value templates and text labels, each keyed by the English text the code writes. A translated template holds the
+ * placeholders of the English one. The words the move prompt shares with the EVM send (the recipient, whether it is one
+ * of the person's own wallets, the token, the amount and the fee ceiling) and those the deposit prompt shares with the
+ * EVM revoke (the spender, the token, the amount and the fee ceiling) are in `EVM_TRANSLATIONS`.
  */
 export const HYPERLIQUID_TRANSLATIONS: Translations = {
   ja: {
@@ -22,6 +23,8 @@ export const HYPERLIQUID_TRANSLATIONS: Translations = {
     "About to change leverage or margin on Hyperliquid": "Hyperliquid のレバレッジまたは証拠金を変更しようとしています",
     "Move funds on Hyperliquid": "Hyperliquid の資金移動",
     "About to move funds on Hyperliquid": "Hyperliquid の資金を移動しようとしています",
+    "Deposit USDC into Hyperliquid": "Hyperliquid への USDC 入金",
+    "About to deposit USDC into Hyperliquid": "Hyperliquid に USDC を入金しようとしています",
 
     "Cancel {count} order on {network}": "{network} の注文 {count} 件をキャンセル",
     "Cancel {count} orders on {network}": "{network} の注文 {count} 件をキャンセル",
@@ -34,6 +37,9 @@ export const HYPERLIQUID_TRANSLATIONS: Translations = {
     "Withdraw {amount} USDC from {network} to {chain}": "{network} から {chain} へ USDC {amount} を出金",
     "Send {amount} {token} on {network}": "{network} で {token} {amount} を送金",
     "Transfer {amount} USDC on {network}": "{network} の口座内で USDC {amount} を振替",
+    "Approve {amount} USDC on {chain} for a Hyperliquid deposit":
+      "{chain} で Hyperliquid への入金用に USDC {amount} を承認",
+    "Deposit {amount} USDC from {chain} to {network}": "{chain} から {network} へ USDC {amount} を入金",
 
     Effect: "影響",
     Market: "マーケット",
@@ -51,6 +57,10 @@ export const HYPERLIQUID_TRANSLATIONS: Translations = {
     From: "引き出し元",
     "Opens an account": "アカウントの開設",
     Moves: "移動",
+    Credits: "入金先",
+    Account: "アカウント",
+    Approves: "承認する内容",
+    "Circle fee": "Circle の手数料",
 
     reduce: "エクスポージャーを減らす",
     increase: "エクスポージャーを増やす",
@@ -103,6 +113,13 @@ export const HYPERLIQUID_TRANSLATIONS: Translations = {
     "1 USDC, taken beside the amount": "1 USDC（数量とは別に差し引かれます）",
     "from the spot balance to the perp balance": "現物残高から perp 残高へ",
     "from the perp balance to the spot balance": "perp 残高から現物残高へ",
+    "{address}, the TokenMessengerV2 of Circle's CCTP": "{address}（Circle の CCTP の TokenMessengerV2）",
+    "{amount} USDC, for one deposit": "USDC {amount}（入金 1 回分）",
+    "this wallet's own Hyperliquid account, its perp balance":
+      "このウォレット自身の Hyperliquid アカウント（perp 残高）",
+    "this wallet's own Hyperliquid account, its spot balance":
+      "このウォレット自身の Hyperliquid アカウント（現物残高）",
+    "{fee} USDC, taken from what arrives": "{fee} USDC（着金額から差し引かれます）",
 
     "Order ids": "注文 ID",
     "Client order ids": "クライアント注文 ID",
