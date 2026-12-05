@@ -20,6 +20,6 @@ export function movedMarket(error: unknown): unknown {
   if (!isToolError(error) || (error.code !== "invalid_argument" && error.code !== "not_found")) return error
   return new ToolError(
     "stale",
-    `The market moved after the order was checked, and it no longer passes: ${error.message} Nothing was posted.`,
+    `What the call was checked against changed, and it no longer passes: ${error.message} Nothing was posted.`,
   )
 }

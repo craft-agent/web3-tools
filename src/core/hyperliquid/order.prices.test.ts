@@ -134,7 +134,7 @@ describe("what moves under the ledger's lock is stale, and nothing is signed, re
     const error = await rig.invoke(market(changes)).catch((caught: unknown) => caught)
     expect(error).toMatchObject({
       code: "stale",
-      message: expect.stringContaining("The market moved after the order was checked"),
+      message: expect.stringContaining("What the call was checked against changed"),
     })
     expect(rig.posts()).toEqual([])
     expect(await rig.rows()).toEqual([])

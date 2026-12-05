@@ -18,7 +18,7 @@ async function expectStale(rig: ModifyRig, args: Record<string, unknown>, reason
   const error = await rig.invoke(args).catch((caught: unknown) => caught)
   expect(error).toMatchObject({ code: "stale" })
   const { message } = error as Error
-  expect(message).toContain("The market moved after the order was checked, and it no longer passes: ")
+  expect(message).toContain("What the call was checked against changed, and it no longer passes: ")
   expect(message).toContain(reason)
   expect(rig.posts()).toEqual([])
   expect(await rig.rows()).toEqual([])
