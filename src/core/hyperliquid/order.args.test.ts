@@ -86,9 +86,7 @@ describe("what web3_hyperliquid_order publishes", () => {
     expect(ALL_TOOLS).toContain(web3HyperliquidOrder)
   })
 
-  test("declares no bounds yet, takes no fee, and takes the arguments that name the order", () => {
-    expect(web3HyperliquidOrder.bounds).toBeUndefined()
-    expect(web3HyperliquidOrder.measure).toBeUndefined()
+  test("takes no fee, and takes the arguments that name the order", () => {
     expect(Object.keys(web3HyperliquidOrder.input.shape)).toEqual([
       "network",
       "account",

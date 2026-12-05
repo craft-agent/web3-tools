@@ -2,6 +2,7 @@ import { ToolError } from "../errors"
 import { defineTool, type ToolSpec } from "../tool"
 import type { Rebuild } from "../write/pipeline"
 import { effectOf } from "./effect"
+import { ORDER_BOUNDS, measureOrder } from "./order.bounds"
 import { buildOrder, lockedOrder, type OrderPlan } from "./order.build"
 import { describeOrder, orderTargets } from "./order.describe"
 import { gateOrder } from "./order.gate"
@@ -65,6 +66,8 @@ export function defineHyperliquidOrder(deps: VenueDeps = {}): ToolSpec<typeof or
     gate: (args, ctx) => gateOrder(args, ctx, deps),
     targets: (args, ctx) => orderTargets(args, ctx, deps),
     describe: (args, ctx) => describeOrder(args, ctx, deps),
+    bounds: ORDER_BOUNDS,
+    measure: (args, ctx) => measureOrder(args, ctx, deps),
     async execute(args, ctx) {
       const env = venueEnv(args.network, ctx, deps)
       const plan = await buildOrder(args, env)
