@@ -315,12 +315,13 @@ raises CoinGecko's limits; Jupiter is asked without a key.
 
 ### Hyperliquid (`hyperliquid`)
 
-Off by default; turn it on with the `toolsets` setting (`hyperliquid` beside the defaults, or `all`; see [Settings](#settings)). Reads Hyperliquid's perp dexs, perp markets and spot pairs, one market's book, candles and funding, an address's account, orders, fills, funding payments, ledger and performance, and a review of what an address did over a window. It also cancels open orders of a labelled wallet; it places no order yet.
+Off by default; turn it on with the `toolsets` setting (`hyperliquid` beside the defaults, or `all`; see [Settings](#settings)). Reads Hyperliquid's perp dexs, perp markets and spot pairs, one market's book, candles and funding, an address's account, orders, fills, funding payments, ledger and performance, and a review of what an address did over a window. It also cancels open orders of a labelled wallet and places market and limit orders on a perp or a spot pair, with optional take-profit and stop-loss legs on a perp.
 
-| Tool                      | What it does                                                                                                                             | Class      |
-| ------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------- | ---------- |
-| `web3_hyperliquid_read`   | Read the venue by `method` (below); every call names its `network`                                                                       | read       |
-| `web3_hyperliquid_cancel` | Cancel up to 10 open orders of one market, by order id or client order id; takes no fee; the venue's answer for each order is the result | idempotent |
+| Tool                      | What it does                                                                                                                                                                                                                                                                        | Class          |
+| ------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------- |
+| `web3_hyperliquid_read`   | Read the venue by `method` (below); every call names its `network`                                                                                                                                                                                                                  | read           |
+| `web3_hyperliquid_cancel` | Cancel up to 10 open orders of one market, by order id or client order id; takes no fee; the venue's answer for each order is the result                                                                                                                                            | idempotent     |
+| `web3_hyperliquid_order`  | Place a market or limit order on a perp or a spot pair, its size in the coin's units, with optional `tp` and `sl` legs on a perp; a price or size off the venue's step is refused with the valid ones on either side; takes no fee; the venue's status for each order is the result | administrative |
 
 #### Reading Hyperliquid
 
