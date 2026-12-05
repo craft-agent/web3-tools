@@ -9,7 +9,7 @@ import {
   type FakePaymentRun,
   type FakePeriodSeries,
 } from "./testing.history"
-import { FakeOrders, type FakeOrderInput } from "./testing.orders"
+import { FakeOrders, type FakeOpenOrder, type FakeOrderInput } from "./testing.orders"
 import { dexOfCoin, fakePerpStateAnswer, type FakePerpSummary, type FakePositionInput } from "./testing.perp"
 import type { FakeToken } from "./testing.state"
 
@@ -107,6 +107,11 @@ export class FakeAccount {
   addOpenOrder(order: FakeOrderInput): this {
     this.#orders.addOpen(order, dexOfCoin(order.coin))
     return this
+  }
+
+  /** Cancels the first open order `match` accepts: it leaves the open orders and enters the history as `canceled` at `now`; whether there was one. */
+  cancelOpenOrder(match: (order: FakeOpenOrder) => boolean, now: number): boolean {
+    return this.#orders.cancelOpen(match, now)
   }
 
   /** Adds an order to the history with its status and the time of it, in milliseconds. */
@@ -250,6 +255,11 @@ export class FakeAccounts {
     const known = this.#known.get(key) ?? new FakeAccount(this.#tokens, true)
     this.#known.set(key, known)
     return known
+  }
+
+  /** Whether a test set up `address` (any case), so the venue knows it. */
+  knows(address: string): boolean {
+    return this.#known.has(address.toLowerCase())
   }
 
   /** What the venue answers for `address`: the account a test set up, else one it has never seen. */

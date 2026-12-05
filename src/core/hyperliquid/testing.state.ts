@@ -1,4 +1,5 @@
 import { FakeAccounts, type FakeAccount } from "./testing.account"
+import { FakeExchange } from "./testing.exchange"
 import {
   FAKE_STALE_COIN,
   perpFigures,
@@ -127,6 +128,8 @@ export class FakeNetworkState {
   readonly market = new FakeMarketData()
   /** The accounts a test set up, by address; an address it did not set up is one the venue has never seen. */
   readonly accounts = new FakeAccounts(() => this.tokens)
+  /** The venue's `/exchange` on this network: the nonces it has taken, and the faults a test injected. */
+  readonly exchange = new FakeExchange()
   #addresses = 0
   readonly #figures = new Map<FakeMarket, Partial<FakeFigures>>()
   readonly #ctxLengthChange = new Map<string | null, number>()
