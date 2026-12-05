@@ -10,6 +10,7 @@ import { FakeNetworkState } from "./testing.state"
 
 export * from "./testing.account"
 export * from "./testing.exchange"
+export * from "./testing.exchange.order"
 export * from "./testing.fees"
 export * from "./testing.figures"
 export * from "./testing.fills"

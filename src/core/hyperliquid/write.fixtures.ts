@@ -19,12 +19,8 @@ export const OPEN_ORDER_OID = 1001
 /** An action that cancels the order 1001 of asset 0 (BTC on the venue's own dex). */
 export const CANCEL: L1Action = { type: "cancel", cancels: [{ asset: 0, oid: OPEN_ORDER_OID }] }
 
-/** An action the fake does not apply: a limit order. */
-export const ORDER: L1Action = {
-  type: "order",
-  orders: [{ asset: 0, isBuy: true, price: "1", size: "1", reduceOnly: false, type: { limit: "Gtc" } }],
-  grouping: "na",
-}
+/** An action the fake does not apply: a leverage change. */
+export const LEVERAGE: L1Action = { type: "updateLeverage", asset: 0, isCross: true, leverage: 5 }
 
 const MINUTE_MS = 60_000
 

@@ -72,9 +72,11 @@ export class FakeOrders {
     }
   }
 
-  /** An open order of the dex `dex` names (`null` for the own dex, which also holds the spot orders). */
-  addOpen(input: FakeOrderInput, dex: string | null): void {
-    this.#open.set(dex, [...(this.#open.get(dex) ?? []), this.#json(input)])
+  /** An open order of the dex `dex` names (`null` for the own dex, which also holds the spot orders); its id. */
+  addOpen(input: FakeOrderInput, dex: string | null): number {
+    const order = this.#json(input)
+    this.#open.set(dex, [...(this.#open.get(dex) ?? []), order])
+    return order.oid
   }
 
   /**
@@ -96,9 +98,11 @@ export class FakeOrders {
     return false
   }
 
-  /** An order with a status and the time of that status, which orders the history. */
-  addHistorical(input: FakeOrderInput, status: string, statusTime: number): void {
-    this.#history.push({ order: this.#json(input), status, statusTimestamp: statusTime })
+  /** An order with a status and the time of that status, which orders the history; its id. */
+  addHistorical(input: FakeOrderInput, status: string, statusTime: number): number {
+    const order = this.#json(input)
+    this.#history.push({ order, status, statusTimestamp: statusTime })
+    return order.oid
   }
 
   /** `count` orders with `status`, a second apart, the newest at the fake's clock. */

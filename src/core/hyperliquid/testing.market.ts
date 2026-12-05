@@ -58,6 +58,9 @@ export type FakeCandle = {
 /** One hour of funding as the venue writes it. */
 export type FakeFundingRow = { coin: string; fundingRate: string; premium: string; time: number }
 
+/** The prices a test sets for a market, which its listing and the exchange both give: the mid (`null` for none) and the mark. */
+export type FakePrices = { midPx?: string | null; markPx?: string }
+
 /** Whether the fake serves candles of `interval`. */
 export function isFakeInterval(interval: string): boolean {
   return interval === MONTH || Object.hasOwn(FIXED_LENGTHS, interval)
@@ -104,6 +107,18 @@ export class FakeMarketData {
   readonly #books = new Map<string, FakeBook>()
   readonly #listed = new Map<string, number>()
   readonly #gaps = new Map<string, [number, number][]>()
+  readonly #prices = new Map<string, FakePrices>()
+
+  /** Sets the mid and the mark of `coin` that differ from the listing's defaults, over what was set before. */
+  setPrices(coin: string, prices: FakePrices): this {
+    this.#prices.set(coin, { ...this.#prices.get(coin), ...prices })
+    return this
+  }
+
+  /** The prices a test set for `coin`; none when it set none. */
+  pricesOf(coin: string): FakePrices {
+    return this.#prices.get(coin) ?? {}
+  }
 
   /** Sets the book of `coin`; a side left out is empty. The fake serves at most 20 levels of a side. */
   setBook(coin: string, book: Partial<FakeBook>): this {

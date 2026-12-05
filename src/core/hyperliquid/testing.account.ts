@@ -1,3 +1,4 @@
+import { add, formatExact } from "./decimal"
 import { baseFees, defaultVolumes, fakeFeesAnswer, type FakeDailyVolume, type FakeFees } from "./testing.fees"
 import { FakeFills, type FakeFillInput, type FakeFillRun } from "./testing.fills"
 import {
@@ -12,6 +13,7 @@ import {
 import { FakeOrders, type FakeOpenOrder, type FakeOrderInput } from "./testing.orders"
 import { dexOfCoin, fakePerpStateAnswer, type FakePerpSummary, type FakePositionInput } from "./testing.perp"
 import type { FakeToken } from "./testing.state"
+import { decimalOf } from "./venue.decimal"
 
 /** A spot balance to add: its total, and what else a test needs; the rest has a default. */
 export type FakeBalanceInput = {
@@ -106,6 +108,20 @@ export class FakeAccount {
   /** Adds an open order, on the dex the coin's prefix names; a spot coin belongs to the own dex, as the venue lists it. */
   addOpenOrder(order: FakeOrderInput): this {
     this.#orders.addOpen(order, dexOfCoin(order.coin))
+    return this
+  }
+
+  /** Places an order the way the venue takes one: it rests among the open orders, or ends in the history as `filled` at `now`; its id. */
+  placeOrder(order: FakeOrderInput, status: "open" | "filled", now: number): number {
+    if (status === "open") return this.#orders.addOpen(order, dexOfCoin(order.coin))
+    return this.#orders.addHistorical(order, status, now)
+  }
+
+  /** Changes the position in the perp `coin` by `delta`, which is signed: a fill that opens one adds it. */
+  applyFill(coin: string, delta: string): this {
+    const found = (this.#positions.get(dexOfCoin(coin)) ?? []).find(([name]) => name === coin)
+    if (!found) return this.addPosition(coin, { size: delta })
+    found[1] = { ...found[1], size: formatExact(add(decimalOf(found[1].size), decimalOf(delta))) }
     return this
   }
 

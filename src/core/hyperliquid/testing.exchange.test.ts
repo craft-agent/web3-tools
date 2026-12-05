@@ -3,7 +3,7 @@ import { rmSync } from "node:fs"
 import { exchangeBodyOf } from "../signer/sign.hyperliquid"
 import type { L1Action } from "./action"
 import { FakeVenue, NO_SUCH_ORDER } from "./testing"
-import { CANCEL, ORDER, OWNER, postTo, signedBy, walletOf } from "./write.fixtures"
+import { CANCEL, LEVERAGE, OWNER, postTo, signedBy, walletOf } from "./write.fixtures"
 
 const wallet = walletOf()
 afterAll(() => rmSync(wallet.stateDir, { recursive: true, force: true }))
@@ -129,7 +129,7 @@ describe("the fake exchange", () => {
   test("any other kind of action is refused and uses no nonce", async () => {
     const fake = venueWithOrders()
     const answer = (await answerOf(
-      postTo(fake, "testnet", exchangeBodyOf(await signedBy(wallet, fake.now, { action: ORDER }))),
+      postTo(fake, "testnet", exchangeBodyOf(await signedBy(wallet, fake.now, { action: LEVERAGE }))),
     )) as { status: string; response: string }
     expect(answer.status).toBe("err")
     expect(answer.response).toContain("not supported by the fake")
