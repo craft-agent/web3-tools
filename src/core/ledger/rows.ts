@@ -87,13 +87,22 @@ export function canTransition(from: LedgerRow["outcome"], to: LedgerRow["outcome
 }
 
 /**
- * The rows of the sends made at or after `sinceMs` (epoch milliseconds), in the order given. A venue's row is no send:
- * none of its actions moves funds yet, so `sends_per_hour` leaves them out.
+ * The kinds of a venue's row that are sends: a withdrawal and a send to another account leave the wallet. Every other
+ * action of the venue (an order, a cancel, a change of leverage or margin, a transfer between the account's own
+ * balances) moves no funds out of it.
+ */
+const VENUE_SEND_KINDS: readonly string[] = ["withdraw", "send"]
+
+/**
+ * The rows of the sends made at or after `sinceMs` (epoch milliseconds), in the order given. Of a venue's rows only a
+ * withdrawal's and a send's count (see {@link VENUE_SEND_KINDS}), so `sends_per_hour` leaves out the others.
  */
 export function sentSince(rows: readonly LedgerRow[], sinceMs: number): LedgerRow[] {
   return rows.filter(
     (row) =>
-      row.family !== "hyperliquid" && SENT_OUTCOMES.includes(row.outcome) && Date.parse(row.created_at) >= sinceMs,
+      (row.family !== "hyperliquid" || VENUE_SEND_KINDS.includes(row.kind)) &&
+      SENT_OUTCOMES.includes(row.outcome) &&
+      Date.parse(row.created_at) >= sinceMs,
   )
 }
 

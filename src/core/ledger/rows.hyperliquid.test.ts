@@ -52,6 +52,32 @@ describe("a venue's row", () => {
     expect(() => checkSendsPerHour({ rows }, 1, NOW)).toThrow("limit of 1")
   })
 
+  test("counts a withdrawal and a send, whatever the outcome that is not a refusal, and no other action of the venue", () => {
+    const kinds = ["order", "cancel", "reduce", "modify", "leverage", "margin", "transfer", "withdraw", "send"]
+    const rows = kinds.map((kind, index) =>
+      venueRow({ id: `${index + 1}`.repeat(16), hash: hashOf(0x20 + index), kind }),
+    )
+    expect(sentSince(rows, NOW).map((entry) => entry.kind)).toEqual(["withdraw", "send"])
+    const outcomes = (["unknown", "pending", "confirmed", "failed", "rejected"] as const).map((outcome, index) =>
+      venueRow({ id: `${index + 1}`.repeat(16), hash: hashOf(0x40 + index), kind: "withdraw", outcome }),
+    )
+    expect(sentSince(outcomes, NOW).map((entry) => entry.outcome)).toEqual([
+      "unknown",
+      "pending",
+      "confirmed",
+      "failed",
+    ])
+  })
+
+  test("a withdrawal and a send are held to the cap beside the other families' sends, a transfer or an order is not", () => {
+    const evm = row({ id: "a".repeat(16), hash: hashOf(1) })
+    const withdraw = venueRow({ id: "b".repeat(16), hash: hashOf(2), kind: "withdraw" })
+    const transfer = venueRow({ id: "c".repeat(16), hash: hashOf(3), kind: "transfer" })
+    const order = venueRow({ id: "d".repeat(16), hash: hashOf(4), kind: "order" })
+    expect(() => checkSendsPerHour({ rows: [evm, transfer, order] }, 2, NOW)).not.toThrow()
+    expect(() => checkSendsPerHour({ rows: [evm, withdraw, transfer, order] }, 2, NOW)).toThrow("2 sends")
+  })
+
   test("a later line may not change its network, its sender or its nonce", () => {
     for (const change of [{ chain: "mainnet" }, { sender: SENDER.replace("1", "3") }, { nonce: "1780315200001" }]) {
       expect(() => parseLedger(fileOf(venueRow(), venueRow({ ...change, outcome: "confirmed" })), PATH)).toThrow(
