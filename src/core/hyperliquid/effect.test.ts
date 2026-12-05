@@ -20,6 +20,24 @@ describe("effectOf", () => {
     }
   })
 
+  test("a leverage change increases, whichever way it goes and in either mode", () => {
+    for (const leverage of [1, 5, 50]) {
+      for (const isCross of [true, false]) {
+        const action = { type: "updateLeverage" as const, asset: 0, isCross, leverage }
+        expect(effectOf(action)).toBe("increase")
+      }
+    }
+  })
+
+  test("margin added reduces and margin removed increases, to the millionth", () => {
+    const margin = (ntli: number) => ({ type: "updateIsolatedMargin" as const, asset: 0, ntli })
+    expect(effectOf(margin(1))).toBe("reduce")
+    expect(effectOf(margin(5_000_000_000))).toBe("reduce")
+    expect(effectOf(margin(-1))).toBe("increase")
+    expect(effectOf(margin(-5_000_000_000))).toBe("increase")
+    expect(effectOf(margin(0))).toBe("increase")
+  })
+
   test("an order action reduces only when every order is reduce-only on a perp", () => {
     expect(effectOf(orders([0, true]))).toBe("reduce")
     expect(effectOf(orders([110_000, true], [110_000, true]))).toBe("reduce")
