@@ -21,7 +21,11 @@ export const cleanOrderRigs = cleanVenueToolRigs
  * builder dex `xyz` with `GOLD` (asset 110000) and the spot pair PURR/USDC at index 107 (asset 10107, a mid of 1.5).
  */
 export function makeOrderRig(options: ToolContext["options"] = undefined): OrderRig {
-  const rig = makeVenueToolRig(defineHyperliquidOrder, options)
+  return seedOrderVenue(makeVenueToolRig(defineHyperliquidOrder, options))
+}
+
+/** Gives the rig's two networks what `makeOrderRig` describes, so any tool's rig can trade there. */
+export function seedOrderVenue<Rig extends Pick<VenueToolRig<any, any>, "fake">>(rig: Rig): Rig {
   for (const state of [rig.fake.mainnet, rig.fake.testnet]) {
     state.account(OWNER)
     state
@@ -48,13 +52,13 @@ export function orderArgs(changes: Record<string, unknown> = {}): Record<string,
 
 /** The action the fake's exchange received at its `place`-th post. */
 export function postedAction(
-  rig: OrderRig,
+  rig: Pick<VenueToolRig<any, any>, "posts">,
   place = 0,
 ): { type: string; orders: Record<string, unknown>[]; grouping: string } {
   return (rig.posts()[place]?.body as { action: ReturnType<typeof postedAction> }).action
 }
 
 /** The ids of the open orders of `main` on the own dex of testnet, in the order the venue lists them. */
-export function openOids(rig: OrderRig): number[] {
+export function openOids(rig: Pick<VenueToolRig<any, any>, "fake">): number[] {
   return (rig.fake.testnet.account(OWNER).openOrdersAnswer(null) as { oid: number }[]).map((order) => order.oid)
 }

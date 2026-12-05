@@ -4,6 +4,7 @@ import { join } from "node:path"
 import type { Grant } from "../grant/model"
 import { addGrant } from "../grant/store"
 import { cleanOrderRigs, makeOrderRig, orderArgs, type OrderRig } from "./order.testing"
+import type { VenueToolRig } from "./venue.rig"
 import { OWNER } from "./write.fixtures"
 
 /** The key the rigs' grants are signed with, and the time they are checked at. */
@@ -28,19 +29,22 @@ export async function cleanGrantRigs(): Promise<void> {
 export const BASE_MEASURE = { market: "testnet/perp/BTC", notional: 101, leverage: 20, exposure: 101 }
 
 /**
- * A rig whose calls run while no one can be asked, with a grant over the order tool that covers any target and sets
+ * `rig` made to run its calls while no one can be asked, with a grant over its tool that covers any target and sets
  * `bounds` (`null` for no grant at all).
  */
-export async function grantedRig(bounds: Grant["bounds"] | null, overrides: Partial<Grant> = {}): Promise<OrderRig> {
+export async function grantTo<Rig extends Pick<VenueToolRig<any, any>, "ctx" | "tool">>(
+  rig: Rig,
+  bounds: Grant["bounds"] | null,
+  overrides: Partial<Grant> = {},
+): Promise<Rig> {
   const base = await mkdtemp(join(tmpdir(), "order-grants-"))
   bases.push(base)
-  const rig = makeOrderRig()
   const grants = { unattended: true, dir: join(base, "grants"), key: GRANT_KEY, now: () => NOW }
   rig.ctx = { ...rig.ctx, grants }
   if (bounds !== null) {
     await addGrant(grants, {
       id: "g1",
-      tool: "web3_hyperliquid_order",
+      tool: rig.tool.id,
       targets: ["*"],
       bounds,
       rate: null,
@@ -53,6 +57,11 @@ export async function grantedRig(bounds: Grant["bounds"] | null, overrides: Part
   return rig
 }
 
+/** A rig of the order tool whose calls run while no one can be asked, with a grant that covers any target and sets `bounds`. */
+export function grantedRig(bounds: Grant["bounds"] | null, overrides: Partial<Grant> = {}): Promise<OrderRig> {
+  return grantTo(makeOrderRig(), bounds, overrides)
+}
+
 /** The measure of a call, as the grant check takes it. */
 export async function measureCall(
   rig: OrderRig,
@@ -62,7 +71,7 @@ export async function measureCall(
 }
 
 /** The info requests the fake received, by type, in order. */
-export function infoTypes(rig: OrderRig): (string | undefined)[] {
+export function infoTypes(rig: Pick<VenueToolRig<any, any>, "fake">): (string | undefined)[] {
   return rig.fake.requests.filter((request) => request.path === "/info").map((request) => request.type)
 }
 
