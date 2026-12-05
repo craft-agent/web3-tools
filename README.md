@@ -315,11 +315,12 @@ raises CoinGecko's limits; Jupiter is asked without a key.
 
 ### Hyperliquid (`hyperliquid`)
 
-Off by default; turn it on with the `toolsets` setting (`hyperliquid` beside the defaults, or `all`; see [Settings](#settings)). Reads Hyperliquid's perp dexs, perp markets and spot pairs, one market's book, candles and funding, an address's account, orders, fills, funding payments, ledger and performance, and a review of what an address did over a window. It reads only; nothing in this toolset trades.
+Off by default; turn it on with the `toolsets` setting (`hyperliquid` beside the defaults, or `all`; see [Settings](#settings)). Reads Hyperliquid's perp dexs, perp markets and spot pairs, one market's book, candles and funding, an address's account, orders, fills, funding payments, ledger and performance, and a review of what an address did over a window. It also cancels open orders of a labelled wallet; it places no order yet.
 
-| Tool                    | What it does                                                       | Class |
-| ----------------------- | ------------------------------------------------------------------ | ----- |
-| `web3_hyperliquid_read` | Read the venue by `method` (below); every call names its `network` | read  |
+| Tool                      | What it does                                                                                                                             | Class      |
+| ------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------- | ---------- |
+| `web3_hyperliquid_read`   | Read the venue by `method` (below); every call names its `network`                                                                       | read       |
+| `web3_hyperliquid_cancel` | Cancel up to 10 open orders of one market, by order id or client order id; takes no fee; the venue's answer for each order is the result | idempotent |
 
 #### Reading Hyperliquid
 
