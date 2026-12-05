@@ -1,13 +1,11 @@
 import type { CallDescription, CallFact, CallHeadline, ToolContext } from "../tool"
 import { l1ActionWire } from "./action"
-import { buildOrder, type OrderLegPlan, type OrderPlan } from "./order.build"
+import { buildOrder, type OrderPlan } from "./order.build"
 import { checkOrderPrices } from "./order.prices"
 import type { OrderArgs } from "./order.schema"
-import { effectFact, marketFact } from "./venue.facts"
+import { effectFact, legFact, marketFact, notionalFact, priceFact, sizeFact } from "./venue.facts"
 import type { VenueDeps } from "./venue"
 import { venueEnv } from "./write"
-
-const LEG_LABELS = { tp: "Take profit", sl: "Stop loss" } as const
 
 /** The headline of an order: its side, size and market, on which network. */
 function headlineOf({ side, size, market, network }: OrderPlan): CallHeadline {
@@ -20,24 +18,6 @@ function orderFact({ type, tif }: OrderPlan): CallFact {
   if (type === "market") return { label: "Order", value: { text: "market, fills now or not at all" } }
   const text = { gtc: "limit, good till canceled", alo: "limit, post only", ioc: "limit, fills now or not at all" }[tif]
   return { label: "Order", value: { text } }
-}
-
-/** The price the order is given: a limit price is the best the order fills at, a market order's the worst. */
-function priceFact({ type, price }: OrderPlan): CallFact {
-  const text = type === "limit" ? "at {price} or better" : "at {price} at the worst"
-  return { label: "Price", value: { text, values: { price } } }
-}
-
-/** A leg's trigger and the worst price it fills at: a leg that closes a buy sells down to it, one that closes a sell buys up to it. */
-function legFact(leg: OrderLegPlan, { side }: OrderPlan): CallFact {
-  const text =
-    side === "buy" ? "triggers at {trigger}, fills down to {price}" : "triggers at {trigger}, fills up to {price}"
-  return { label: LEG_LABELS[leg.kind], value: { text, values: { trigger: leg.trigger, price: leg.price } } }
-}
-
-/** What the order is worth in the market's quote token: its size times its price, exact. */
-function notionalFact({ notional, quote }: OrderPlan): CallFact {
-  return { label: "Notional", value: { text: "{notional} {token}", values: { notional, token: quote } } }
 }
 
 /**
@@ -64,10 +44,10 @@ export async function describeOrder(args: OrderArgs, ctx: ToolContext, deps: Ven
       effectFact(plan.action),
       marketFact(plan.market),
       orderFact(plan),
-      priceFact(plan),
-      ...plan.legs.map((leg) => legFact(leg, plan)),
-      { label: "Size", value: { text: "{size} {coin}", values: { size: plan.size, coin: plan.market.coin } } },
-      notionalFact(plan),
+      priceFact(plan.price, plan.type === "market"),
+      ...plan.legs.map((leg) => legFact(leg, plan.side === "buy")),
+      sizeFact(plan.size, plan.market.coin),
+      notionalFact(plan.notional, plan.quote),
     ],
     pins: {
       network: plan.network.key,

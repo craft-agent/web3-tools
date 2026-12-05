@@ -1,5 +1,6 @@
 import { settleLedgerRow } from "../ledger/store"
 import { isoTimeMs } from "../time"
+import type { WriteSender } from "../write/types"
 import type { OrderStatus } from "./exchange.answer"
 import type { OrderPlan } from "./order.build"
 import { cloidOf } from "./order.cloid"
@@ -64,7 +65,7 @@ async function foundOrder(env: VenueEnv, address: string, { cloid }: Slot) {
  * never posted again.
  */
 async function lookedUp(
-  { sender }: OrderPlan,
+  { sender }: Placed,
   { row }: VenueWriteResult,
   env: VenueEnv,
   slots: Slot[],
@@ -84,17 +85,20 @@ async function lookedUp(
   return { outcome: "confirmed", orders }
 }
 
+/** The orders an action placed, as the result names them: who signed it, and what each order of the action is, in order. */
+export type Placed = { sender: WriteSender; legs: readonly PlacedOrder["leg"][] }
+
 /**
- * What an order came to, from the venue's answer. The venue answers one status per order of the action, in order; an
- * answer that is not a list of order statuses of that length cannot be matched to the orders, so it is read as no
- * answer and each order is looked up (see `lookedUp`), whatever the ledger row says. `outcome` is `rejected`, with a
- * note, when every order came back as an error, and `unknown`, with a note that gives the expiry, when nothing could
- * be learned. The ids come from the sender and the nonce of the row, so they are the ones that were signed.
+ * What an action that places orders came to, from the venue's answer. The venue answers one status per order of the
+ * action, in order; an answer that is not a list of order statuses of that length cannot be matched to the orders, so
+ * it is read as no answer and each order is looked up (see `lookedUp`), whatever the ledger row says. `outcome` is
+ * `rejected`, with a note, when every order came back as an error, and `unknown`, with a note that gives the expiry,
+ * when nothing could be learned. The ids come from the sender and the nonce of the row, so they are the ones that were
+ * signed.
  */
-export async function orderOutcomeOf(plan: OrderPlan, result: VenueWriteResult, env: VenueEnv): Promise<OrderOutcome> {
+export async function placedOutcomeOf(placed: Placed, result: VenueWriteResult, env: VenueEnv): Promise<OrderOutcome> {
   const nonce = Number(result.row.nonce)
-  const legs: Slot["leg"][] = ["order", ...plan.legs.map(({ kind }) => kind)]
-  const slots = legs.map((leg, place): Slot => ({ leg, cloid: cloidOf(plan.sender.address, nonce, place) }))
+  const slots = placed.legs.map((leg, place): Slot => ({ leg, cloid: cloidOf(placed.sender.address, nonce, place) }))
   const expiresAt = nonce + ACTION_VALIDITY_MS
   const expires_at = isoTimeMs(expiresAt)
   const statuses = result.answer?.kind === "order" ? result.answer.statuses : []
@@ -104,7 +108,12 @@ export async function orderOutcomeOf(plan: OrderPlan, result: VenueWriteResult, 
     const note = result.outcome === "rejected" ? NONE_TOOK_EFFECT_NOTE : null
     return { outcome: result.outcome, orders: read, expires_at, note }
   }
-  const found = await lookedUp(plan, result, env, slots)
+  const found = await lookedUp(placed, result, env, slots)
   const note = found.outcome === "unknown" ? unknownNote(expires_at, isoTimeMs(expiresAt + CLOCK_SLACK_MS)) : null
   return { ...found, expires_at, note }
+}
+
+/** What an order came to: the venue's answer for the order and then for each of its legs (see {@link placedOutcomeOf}). */
+export function orderOutcomeOf(plan: OrderPlan, result: VenueWriteResult, env: VenueEnv): Promise<OrderOutcome> {
+  return placedOutcomeOf({ sender: plan.sender, legs: ["order", ...plan.legs.map(({ kind }) => kind)] }, result, env)
 }

@@ -1,21 +1,20 @@
 import type { CallMeasure, ToolBounds, ToolContext } from "../tool"
-import { ceilToNumber } from "../write/bounds"
-import { add, ceilWhole, type Decimal } from "./decimal"
+import { add } from "./decimal"
 import { marketBound } from "./market.bound"
 import { buildOrder } from "./order.build"
-import { orderWorth, readHeldExposure, readLeverage } from "./order.exposure"
+import { orderWorth, readHeldExposure, readLeverage, wholeUnits } from "./order.exposure"
 import type { OrderArgs } from "./order.schema"
 import type { VenueDeps } from "./venue"
 import { venueEnv } from "./write"
 
 /** The leverage a spot order is measured as: it borrows nothing. */
-const SPOT_LEVERAGE = 1
+export const SPOT_LEVERAGE = 1
 
 /**
  * What a spot order's `exposure` is measured as: finite, so the measure has its shape, and past any bound a grant
  * would set.
  */
-const SPOT_EXPOSURE = Number.MAX_SAFE_INTEGER
+export const SPOT_EXPOSURE = Number.MAX_SAFE_INTEGER
 
 /** What a grant over `web3_hyperliquid_order` can limit beyond its targets, rate and expiry. */
 export const ORDER_BOUNDS: ToolBounds = {
@@ -37,10 +36,6 @@ export const ORDER_BOUNDS: ToolBounds = {
   },
 }
 
-function whole(value: Decimal): number {
-  return ceilToNumber(ceilWhole(value))
-}
-
 /**
  * This order's value for each bound of `ORDER_BOUNDS`. The order is built as `execute` builds it, so a call the gate
  * refuses has no measure; the market's prices come from that same listing. A perp's leverage and the account's
@@ -54,12 +49,12 @@ export async function measureOrder(args: OrderArgs, ctx: ToolContext, deps: Venu
   const worth = orderWorth(plan)
   const { market, path } = plan
   if (market.kind === "spot") {
-    return { market: path, notional: whole(worth), leverage: SPOT_LEVERAGE, exposure: SPOT_EXPOSURE }
+    return { market: path, notional: wholeUnits(worth), leverage: SPOT_LEVERAGE, exposure: SPOT_EXPOSURE }
   }
   const user = plan.sender.address.toLowerCase()
   const [leverage, held] = await Promise.all([
     readLeverage(env.venue, user, market.coin),
     readHeldExposure(env.venue, user, market.dex.name),
   ])
-  return { market: path, notional: whole(worth), leverage, exposure: whole(add(held, worth)) }
+  return { market: path, notional: wholeUnits(worth), leverage, exposure: wholeUnits(add(held, worth)) }
 }

@@ -14,7 +14,8 @@ export const ORDER_LEGS = ["order", "tp", "sl"] as const
 /** The status of an order of which nothing is known: no answer was read and the lookup did not find it. */
 export const ORDER_UNKNOWN = "unknown"
 
-const figure = (what: string) => z.string().max(MAX_NUMBER_LENGTH).regex(NUMBER_PATTERN).describe(what)
+/** A figure of an order as a text: a decimal in the shape callers write, with `what` as its description. */
+export const figure = (what: string) => z.string().max(MAX_NUMBER_LENGTH).regex(NUMBER_PATTERN).describe(what)
 
 /** The arguments of `web3_hyperliquid_order`: whose order, on which market, its side, type, size and price, and the legs it carries. */
 export const orderInput = z.object({
@@ -59,7 +60,7 @@ export const orderInput = z.object({
 })
 
 /** What the venue says of one order of the action: which it is, its client order id, and how it stands. */
-const placedOrder = z.object({
+export const placedOrder = z.object({
   leg: z
     .enum(ORDER_LEGS)
     .describe("order: the order itself. tp, sl: the take-profit and stop-loss legs that came with it."),
