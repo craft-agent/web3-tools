@@ -1193,6 +1193,29 @@ worst` for a market order: the price the call carries, never the mid.
   dex and `mainnet/dex/xyz` one builder's. A spot pair goes by its index,
   never its ticker, which look-alike pairs share; a name that holds the
   separator is not measured, so no grant covers it.
+- **An order is measured at what it could cost, in whole units of its quote
+  token.** Its `notional` is its size times the higher of its price and the
+  market's (the mark, or the mid where there is none), rounded up: a sell
+  below the market fills at the market, and a bound must hold for the fill.
+  Nothing is converted between tokens, so a bound is a number of the token
+  the market settles in, and a grant that names markets of two tokens bounds
+  each in its own.
+- **`exposure` is read from the venue each time a grant is checked**: the
+  value of the account's positions on the order's dex, plus its resting
+  orders there that are not reduce-only, each at the higher of its limit and
+  trigger price, plus the order as measured above. It counts what other
+  clients opened too, since it is the account that is bounded, not the
+  tool. It is a check at one moment: an order or a fill from elsewhere can
+  land between the read and the venue taking the action, so the bound limits
+  what the tool adds knowingly and is no guarantee. A spot order has no
+  position to count and is measured past any bound, so no grant that sets
+  `exposure` covers it.
+- **`leverage` is the leverage the account has set on the market**, read
+  with the order, since an order runs at whatever is set; a spot order is
+  measured as 1.
+- **A bound that cannot be measured covers nothing.** When the venue cannot
+  be read, the call has no measure, and every grant that sets a bound refuses
+  it.
 
 ## Text read from chains and the venue
 
