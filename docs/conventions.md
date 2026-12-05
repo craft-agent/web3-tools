@@ -1059,6 +1059,21 @@ and every entry point checks them the same way.
   call `stale`. Its effect is the order's: `reduce` for a reduce-only order
   on a perp, `increase` for any other, a smaller size included, since the
   new order can fill where the old one could not.
+- **A leverage change names the leverage and the mode**, cross or isolated,
+  and is an `increase` whichever way it goes: the venue sets what it is told
+  whatever the account holds then, so the tool cannot know it lowers
+  anything. One above the market's maximum, and cross on a market that is
+  isolated only, are refused first.
+- **Isolated margin is added or removed by an amount the call carries**, in
+  the dex's collateral token with at most 6 decimals. Adding margin is a
+  `reduce`, since it moves the liquidation price away, and removing it an
+  `increase`. The position is read to check that there is one and that it is
+  isolated, and a market whose margin cannot be removed refuses a removal.
+- **An unanswered margin change holds the next one** until it can no longer
+  be taken, its expiry and the clocks' half minute, since it has no id to
+  look up and twice the margin could move; its row stays `unknown`, which is
+  what is known. An unanswered leverage change holds nothing: setting it
+  again sets the same.
 - **A venue action pays no fee**, so it takes no `max_fee`.
 
 ## The ledger
@@ -1102,9 +1117,9 @@ and every entry point checks them the same way.
   it was posted to, under the hash that was signed and with its nonce. It is
   `confirmed` when the venue answers that it took the action, `rejected` when
   the venue refused it or none of its orders took effect, and stays `unknown`
-  when no answer could be read. The row of an order or a cancel does not
-  count in `sends_per_hour`, which caps what leaves a wallet: neither moves
-  funds out of the account.
+  when no answer could be read. The row of an order, a cancel or a change of
+  leverage or margin does not count in `sends_per_hour`, which caps what
+  leaves a wallet: none of them moves funds out of the account.
 
 ## Approval prompts
 
@@ -1215,6 +1230,14 @@ worst` for a market order: the price the call carries, never the mid.
   - `Replaces`: the order id or the client order id the call gave.
   - `Price`, `Size`, `Notional`: the new order's.
 
+  `web3_hyperliquid_leverage`:
+  - `Effect`: `increase` for a leverage change and for margin removed,
+    `reduce` for margin added.
+  - `Market`: as above.
+  - `Change`: `set leverage to <n>x, cross` or `isolated`; `add <amount>
+<token> to the isolated margin`; `remove <amount> <token> from the
+isolated margin`. What is set, never what it was: that is a read's.
+
 ## Grants
 
 - **Every write tool declares the bounds a grant can limit**, settled with
@@ -1251,6 +1274,13 @@ worst` for a market order: the price the call carries, never the mid.
 - **`leverage` is the leverage the account has set on the market**, read
   with the order, since an order runs at whatever is set; a spot order is
   measured as 1.
+- **A change of leverage or margin is bounded by what it sets.** There
+  `leverage` is the leverage the call sets, not one read from the account,
+  `margin` is the margin it removes in whole units of the collateral token,
+  and `increase` says whether it may add exposure, which every leverage
+  change and every removal does. A grant that sets `increase` to false
+  therefore covers only adding margin; a modify takes the same bound, to
+  cover only modifies of reduce-only orders.
 - **A bound that cannot be measured covers nothing.** When the venue cannot
   be read, the call has no measure, and every grant that sets a bound refuses
   it.
