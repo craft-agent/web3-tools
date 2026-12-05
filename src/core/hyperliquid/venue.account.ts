@@ -102,3 +102,14 @@ export const perpStateAnswer = z.looseObject({
 
 /** The answer of `clearinghouseState`. */
 export type PerpStateAnswer = z.output<typeof perpStateAnswer>
+
+/**
+ * `activeAssetData`: the leverage the account has set on one market, cross or isolated, with or without a position
+ * (the other fields it carries, such as what the account can still trade, are not read).
+ */
+export const activeAssetAnswer = z.looseObject({
+  leverage: z.looseObject({ type: z.enum(["cross", "isolated"]), value: z.number().int().positive() }),
+})
+
+/** The answer of `activeAssetData`. */
+export type ActiveAssetAnswer = z.output<typeof activeAssetAnswer>

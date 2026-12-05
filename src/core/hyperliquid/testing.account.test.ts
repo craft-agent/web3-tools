@@ -247,3 +247,25 @@ describe("FakeAccount orders", () => {
     expect(await status(`0x${"cd".repeat(16)}`)).toEqual({ status: "unknownOid" })
   })
 })
+
+describe("FakeVenue answers activeAssetData", () => {
+  const leverage = async (fake: FakeVenue, coin: unknown, user = USER) =>
+    ask(fake, { type: "activeAssetData", user, coin }, TESTNET_HOST)
+
+  test("with the leverage a test set, else the position's, else cross at the usual maximum, for any address", async () => {
+    const fake = new FakeVenue()
+    expect((await leverage(fake, "BTC", NEVER_SEEN)).json).toMatchObject({ leverage: { type: "cross", value: 20 } })
+    fake.testnet.account(USER).addPosition("ETH", { size: "1", leverage: { type: "isolated", value: 7 } })
+    expect((await leverage(fake, "ETH")).json).toMatchObject({ leverage: { type: "isolated", value: 7 } })
+    fake.testnet.account(USER).setLeverage("ETH", { type: "cross", value: 3 })
+    expect((await leverage(fake, "ETH")).json).toMatchObject({ leverage: { type: "cross", value: 3 } })
+    expect((await leverage(fake, "BTC")).json).toMatchObject({ leverage: { value: 20 } })
+  })
+
+  test("is 422 for a coin that is no string or a missing one, and 500 with null for a coin it does not list", async () => {
+    const fake = new FakeVenue()
+    expect((await leverage(fake, 5)).status).toBe(422)
+    expect((await ask(fake, { type: "activeAssetData", user: USER }, TESTNET_HOST)).status).toBe(422)
+    expect(await leverage(fake, "NOPE")).toEqual({ status: 500, json: null })
+  })
+})

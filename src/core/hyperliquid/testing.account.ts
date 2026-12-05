@@ -26,6 +26,12 @@ export type FakeBalanceInput = {
 
 type TokenList = () => readonly Pick<FakeToken, "name" | "index">[]
 
+/** The leverage an account has set on a market, as `activeAssetData` gives it. */
+export type FakeLeverage = { type: "cross" | "isolated"; value: number }
+
+/** What a market's leverage is when a test set none and the account holds no position there: cross at the fake's usual maximum. */
+const DEFAULT_LEVERAGE: FakeLeverage = { type: "cross", value: 20 }
+
 /**
  * What the venue knows about one address: its role, how it keeps its balances (`setMode`), its fees, its spot
  * balances, the positions and orders of each dex, its order history, its fills, funding payments and ledger updates and
@@ -43,6 +49,7 @@ export class FakeAccount {
   readonly #balances: unknown[] = []
   readonly #positions = new Map<string | null, [string, FakePositionInput][]>()
   readonly #summaries = new Map<string | null, FakePerpSummary>()
+  readonly #leverage = new Map<string, FakeLeverage>()
   #role: { role: string; data?: Record<string, string> }
   #mode = "default"
   #fees = baseFees()
@@ -96,6 +103,12 @@ export class FakeAccount {
   addPosition(coin: string, input: FakePositionInput): this {
     const dex = dexOfCoin(coin)
     this.#positions.set(dex, [...(this.#positions.get(dex) ?? []), [coin, input]])
+    return this
+  }
+
+  /** Sets the leverage the account has on `coin`, which `activeAssetData` gives whether or not it holds a position there. */
+  setLeverage(coin: string, leverage: FakeLeverage): this {
+    this.#leverage.set(coin, leverage)
     return this
   }
 
@@ -238,6 +251,16 @@ export class FakeAccount {
   /** The answer to `clearinghouseState` for the dex `dex` names (`null` for the own dex); zeros when it holds nothing. */
   perpAnswer(dex: string | null, now: number): unknown {
     return fakePerpStateAnswer(this.#positions.get(dex) ?? [], this.#summaries.get(dex) ?? {}, now)
+  }
+
+  /**
+   * The answer to `activeAssetData` for `coin`: the leverage a test set, else the one of the account's position
+   * there, else the default; with fields the read does not use.
+   */
+  activeAssetAnswer(coin: string): unknown {
+    const held = (this.#positions.get(dexOfCoin(coin)) ?? []).find(([name]) => name === coin)?.[1].leverage
+    const leverage = this.#leverage.get(coin) ?? (held && { type: held.type, value: held.value }) ?? DEFAULT_LEVERAGE
+    return { leverage, maxTradeSzs: ["0.0", "0.0"], availableToTrade: ["0.0", "0.0"] }
   }
 
   /** The answer to `frontendOpenOrders` for one dex. */
