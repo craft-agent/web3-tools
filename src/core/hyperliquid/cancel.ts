@@ -7,7 +7,7 @@ import { gateCancel } from "./cancel.gate"
 import { cancelOutcomeOf } from "./cancel.result"
 import { cancelInput, cancelOutput, MAX_CANCELS, type CancelArgs } from "./cancel.schema"
 import type { VenueDeps } from "./venue"
-import type { VenueEnv, VenuePlan } from "./write.driver"
+import { NOT_HELD, type VenueEnv, type VenuePlan } from "./write.driver"
 import { runVenueWrite, venueEnv } from "./write"
 
 const DESCRIPTION = [
@@ -53,7 +53,7 @@ export function defineHyperliquidCancel(deps: VenueDeps = {}): ToolSpec<typeof c
           confirmed: lockedCancel(plan),
           rebuild: rebuildCancel(args, env),
         },
-        false,
+        NOT_HELD,
       )
       return {
         network: plan.network.key,

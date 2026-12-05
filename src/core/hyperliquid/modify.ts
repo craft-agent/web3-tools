@@ -8,7 +8,7 @@ import { modifyInput, modifyOutput, type ModifyArgs } from "./modify.schema"
 import { rebuildLocked } from "./order.locked"
 import { placedOutcomeOf } from "./order.result"
 import type { VenueDeps } from "./venue"
-import type { VenueEnv, VenuePlan } from "./write.driver"
+import { HELD_BY_ORDERS, type VenueEnv, type VenuePlan } from "./write.driver"
 import { runVenueWrite, venueEnv } from "./write"
 
 const DESCRIPTION = [
@@ -59,7 +59,7 @@ export function defineHyperliquidModify(deps: VenueDeps = {}): ToolSpec<typeof m
           confirmed: lockedModify(plan),
           rebuild: rebuildModify(args, env, plan),
         },
-        true,
+        HELD_BY_ORDERS,
       )
       return {
         network: plan.network.key,

@@ -6,7 +6,15 @@ import { writeUnderLock } from "../write/pipeline"
 import type { WriteRequest } from "../write/run"
 import { SEND_SUBJECT } from "../write/types"
 import type { ExchangeAnswer } from "./exchange.answer"
-import { venueDriver, type Posted, type VenueEnv, type VenueOutcome, type VenuePlan } from "./write.driver"
+import {
+  NOT_HELD,
+  venueDriver,
+  type Hold,
+  type Posted,
+  type VenueEnv,
+  type VenueOutcome,
+  type VenuePlan,
+} from "./write.driver"
 import { Venue, type VenueDeps } from "./venue"
 
 /**
@@ -32,19 +40,19 @@ export function venueEnv(networkKey: string, ctx: ToolContext, deps: VenueDeps):
  * the tool's class needs it, then signs and posts the action under the ledger's lock, once. There is no landing to
  * wait for: the venue's answer is the outcome. A request it did not take up and an answer of `err` are thrown;
  * anything the venue took, or that left no readable answer, is returned. Nothing after the row is written throws.
- * `held` is whether an earlier order of the sender that got no answer holds this write back (see `venueDriver`):
- * an order's is, a cancel's is not.
+ * `hold` is what an earlier action of the sender that got no answer does to this write (see `venueDriver`): an
+ * order's is held by orders, a margin change's by margin changes, a cancel's by nothing.
  */
 export async function runVenueWrite(
   spec: Pick<ToolSpec, "id" | "class">,
   ctx: ToolContext,
   env: VenueEnv,
   { prompt, confirmed, rebuild }: WriteRequest<VenuePlan>,
-  held = false,
+  hold: Hold = NOT_HELD,
 ): Promise<VenueWriteResult> {
   await confirmWrite(spec, ctx, prompt)
   const posted: Posted = { row: undefined, outcome: "unknown", answer: null }
-  const { row, refusal } = await writeUnderLock(confirmed, rebuild, venueDriver(env, posted, held), env, ctx)
+  const { row, refusal } = await writeUnderLock(confirmed, rebuild, venueDriver(env, posted, hold), env, ctx)
   if (refusal) throw refusal
   return { row: posted.row ?? row, outcome: posted.outcome, answer: posted.answer }
 }

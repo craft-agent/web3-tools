@@ -9,7 +9,7 @@ import { checkOrderPrices } from "./order.prices"
 import { orderOutcomeOf } from "./order.result"
 import { orderInput, orderOutput, type OrderArgs } from "./order.schema"
 import type { VenueDeps } from "./venue"
-import type { VenueEnv, VenuePlan } from "./write.driver"
+import { HELD_BY_ORDERS, type VenueEnv, type VenuePlan } from "./write.driver"
 import { runVenueWrite, venueEnv } from "./write"
 
 const DESCRIPTION = [
@@ -59,7 +59,7 @@ export function defineHyperliquidOrder(deps: VenueDeps = {}): ToolSpec<typeof or
           confirmed: lockedOrder(plan),
           rebuild: rebuildOrder(args, env, plan),
         },
-        true,
+        HELD_BY_ORDERS,
       )
       return {
         network: plan.network.key,

@@ -24,6 +24,20 @@ const REFUSED_NOTE = "The venue refused the action."
 const NO_EFFECT_NOTE = "None of the action's orders took effect."
 const GONE_NOTE = "The venue does not know the order and it has expired, so it can no longer be taken."
 
+/**
+ * What holds a write back, which is what an earlier action of the sender that got no answer does to it: nothing (`none`,
+ * a cancel's and a leverage change's case); an earlier order, reduce or modify, whose client order ids settle it by
+ * lookup (`orders`); or an earlier row of one of the named `kinds`, which has no id to look up and so holds the write
+ * until its time has passed (`kinds`, a margin change's case).
+ */
+export type Hold = { by: "none" } | { by: "orders" } | { by: "kinds"; kinds: readonly string[] }
+
+/** A write that nothing holds back. */
+export const NOT_HELD: Hold = { by: "none" }
+
+/** A write that an unanswered order, reduce or modify holds back. */
+export const HELD_BY_ORDERS: Hold = { by: "orders" }
+
 /** What a venue write signs and records: who signs, what the ledger holds of it, the network and the action. */
 export type VenuePlan = WritePlan & { network: HyperliquidNetworkKey; action: L1Action }
 
@@ -94,6 +108,29 @@ async function resolveHeldRows(ledger: Ledger, venue: Venue, chain: string, send
       )
     }
     await ledger.settle(row.id, { outcome: "rejected", note: GONE_NOTE })
+  }
+}
+
+/**
+ * Refuses the write as `stale` while an open row of `sender` on `chain` of one of `kinds` can still be taken: until its
+ * nonce, the action's validity and the clocks' slack have passed, which is when the venue could no longer take it.
+ * Such a row has no id to look up, so it is never settled here: past that time it stays as it is, holding nothing.
+ */
+function holdByKinds(ledger: Ledger, venue: Venue, chain: string, sender: string, kinds: readonly string[]): void {
+  for (const row of ledger.open("hyperliquid", chain, sender)) {
+    if (!kinds.includes(row.kind)) continue
+    if (row.nonce === null) {
+      throw new ToolError("internal_error", `The ledger row ${row.id} is a ${row.kind} change with no nonce.`)
+    }
+    const retryAfter = Number(row.nonce) + ACTION_VALIDITY_MS + CLOCK_SLACK_MS
+    if (venue.now() <= retryAfter) {
+      const time = isoTimeMs(retryAfter)
+      throw new ToolError(
+        "stale",
+        `An earlier ${row.kind} change of this wallet on ${venue.network.name} (hash ${row.hash}) got no answer, and it can still be taken until it expires. Nothing was posted, since a second change could move it twice; try again after ${time}.`,
+        { details: { ledger_row: row.id, hash: row.hash, try_again_after: time } },
+      )
+    }
   }
 }
 
@@ -189,20 +226,22 @@ async function signAction(
 }
 
 /**
- * The locked path of an action posted to the venue on `env`'s network. Its `Open` is the nonce floor. A `held` write
- * (an order) first settles the sender's open order rows, or is refused while one cannot be told (see
- * `resolveHeldRows`); one that is not held (a cancel) looks nothing up and settles nothing, so an `unknown` row stays
- * so. The cap of `sends_per_hour` is not checked, since no venue action moves funds. `posted` receives what the post
- * came to.
+ * The locked path of an action posted to the venue on `env`'s network. Its `Open` is the nonce floor. What `hold` says
+ * holds the write back is settled first: a write held by orders (an order) settles the sender's open order rows, or is
+ * refused while one cannot be told (see `resolveHeldRows`); one held by kinds (a margin change) is refused while a
+ * row of those kinds can still be taken (see `holdByKinds`); one that is not held (a cancel) looks nothing up and
+ * settles nothing, so an `unknown` row stays so. The cap of `sends_per_hour` is not checked, since no venue action
+ * moves funds. `posted` receives what the post came to.
  */
-export function venueDriver(env: VenueEnv, posted: Posted, held: boolean): WriteDriver<VenuePlan, number | undefined> {
+export function venueDriver(env: VenueEnv, posted: Posted, hold: Hold): WriteDriver<VenuePlan, number | undefined> {
   const chain = env.venue.network.key
   return {
     family: "hyperliquid",
     chain,
     capped: false,
     resolveOpenRows: async (ledger, sender) => {
-      if (held) await resolveHeldRows(ledger, env.venue, chain, sender)
+      if (hold.by === "orders") await resolveHeldRows(ledger, env.venue, chain, sender)
+      if (hold.by === "kinds") holdByKinds(ledger, env.venue, chain, sender, hold.kinds)
       return nonceFloor(ledger, chain, sender)
     },
     isSamePlan: (confirmed, rebuilt) =>

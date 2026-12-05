@@ -9,7 +9,7 @@ import { gateReduce } from "./reduce.gate"
 import { checkReducePrices } from "./reduce.prices"
 import { reduceInput, reduceOutput, type ReduceArgs } from "./reduce.schema"
 import type { VenueDeps } from "./venue"
-import type { VenueEnv, VenuePlan } from "./write.driver"
+import { HELD_BY_ORDERS, type VenueEnv, type VenuePlan } from "./write.driver"
 import { runVenueWrite, venueEnv } from "./write"
 
 const DESCRIPTION = [
@@ -64,7 +64,7 @@ export function defineHyperliquidReduce(deps: VenueDeps = {}): ToolSpec<typeof r
           confirmed: lockedReduce(plan),
           rebuild: rebuildReduce(args, env, plan),
         },
-        true,
+        HELD_BY_ORDERS,
       )
       const legs = plan.kind === "tpsl" ? plan.legs.map(({ kind }) => kind) : (["order"] as const)
       return {
