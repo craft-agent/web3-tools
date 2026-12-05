@@ -130,9 +130,41 @@ export class FakeAccount {
     return this.#orders.addHistorical(order, status, now)
   }
 
+  #position(coin: string): [string, FakePositionInput] | undefined {
+    return (this.#positions.get(dexOfCoin(coin)) ?? []).find(([name]) => name === coin)
+  }
+
   /** The signed size of the position in the perp `coin`, negative for a short; `0` when the account holds none. */
   positionSize(coin: string): string {
-    return (this.#positions.get(dexOfCoin(coin)) ?? []).find(([name]) => name === coin)?.[1].size ?? "0"
+    return this.#position(coin)?.[1].size ?? "0"
+  }
+
+  /**
+   * Sets the leverage on `coin` as an update of it does: `activeAssetData` and the account's position there, if it
+   * holds one, then report it. The position keeps the margin it holds.
+   */
+  applyLeverage(coin: string, leverage: FakeLeverage): this {
+    this.#leverage.set(coin, leverage)
+    const held = this.#position(coin)
+    if (held) held[1] = { ...held[1], leverage: { ...held[1].leverage, ...leverage } }
+    return this
+  }
+
+  /** The margin the account's isolated position in `coin` holds, as the venue writes it; `undefined` when it holds none, or its position is cross. */
+  isolatedMargin(coin: string): string | undefined {
+    const leverage = this.#position(coin)?.[1].leverage
+    return leverage?.type === "isolated" ? (leverage.rawUsd ?? "0.0") : undefined
+  }
+
+  /** Changes the margin of the account's isolated position in `coin` by `delta`, which is signed; a position that is not isolated is left as it is. */
+  moveIsolatedMargin(coin: string, delta: string): this {
+    const held = this.#position(coin)
+    const margin = this.isolatedMargin(coin)
+    if (held?.[1].leverage && margin !== undefined) {
+      const rawUsd = formatExact(add(decimalOf(margin), decimalOf(delta)))
+      held[1] = { ...held[1], leverage: { ...held[1].leverage, rawUsd } }
+    }
+    return this
   }
 
   /** Changes the position in the perp `coin` by `delta`, which is signed: a fill that opens one adds it, and one that closes it takes it away. */
@@ -272,7 +304,7 @@ export class FakeAccount {
    * there, else the default; with fields the read does not use.
    */
   activeAssetAnswer(coin: string): unknown {
-    const held = (this.#positions.get(dexOfCoin(coin)) ?? []).find(([name]) => name === coin)?.[1].leverage
+    const held = this.#position(coin)?.[1].leverage
     const leverage = this.#leverage.get(coin) ?? (held && { type: held.type, value: held.value }) ?? DEFAULT_LEVERAGE
     return { leverage, maxTradeSzs: ["0.0", "0.0"], availableToTrade: ["0.0", "0.0"] }
   }

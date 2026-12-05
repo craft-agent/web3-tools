@@ -6,6 +6,7 @@ import type { WireAction } from "./action"
 import { l1ActionHash, l1Digest } from "./action.prepare"
 import { perpAssetId, spotAssetId } from "./assets"
 import { recoverVenueSigner } from "./signature"
+import { changeLeverage, isLeverageChange, readLeverageChange } from "./testing.exchange.leverage"
 import { modifyOrders, readModifies } from "./testing.exchange.modify"
 import { placeOrders, readOrders } from "./testing.exchange.order"
 import { placePositionTpsl } from "./testing.exchange.reduce"
@@ -99,8 +100,8 @@ function isApplied(fault: FakeExchangeFault | undefined): fault is { applied: Ex
  * bytes signed. It keeps the nonces it has seen for each account, refuses a nonce seen before or outside its window
  * and an expiry that has passed, applies `cancel` and `cancelByCloid` to the account's open orders, places `order`
  * actions (see `placeOrders`, and `placePositionTpsl` for the grouping `positionTpsl`) and replaces an open order for
- * a `batchModify` (see `modifyOrders`); any other kind of action is refused as not supported. `inject` makes it misbehave, and
- * `nonces` lists what an account used.
+ * a `batchModify` (see `modifyOrders`) and applies a leverage or margin change (see `changeLeverage`); any other kind of
+ * action is refused as not supported. `inject` makes it misbehave, and `nonces` lists what an account used.
  */
 export class FakeExchange {
   readonly #seen = new Map<string, number[]>()
@@ -143,6 +144,8 @@ export class FakeExchange {
     if (action.type === "order" && orders === undefined) return UNREADABLE
     const modifies = action.type === "batchModify" ? readModifies(action) : undefined
     if (action.type === "batchModify" && modifies === undefined) return UNREADABLE
+    const leverage = isLeverageChange(action) ? readLeverageChange(action) : undefined
+    if (isLeverageChange(action) && leverage === undefined) return UNREADABLE
     let signer: string
     try {
       const hash = l1ActionHash(action as WireAction, nonce, vaultAddress ?? null, expiresAfter ?? null)
@@ -158,11 +161,12 @@ export class FakeExchange {
       return refusal("Nonce is too far from the venue's time.")
     }
     if (typeof expiresAfter === "number" && expiresAfter <= now) return refusal("Action expired.")
-    if (cancels === "other" && orders === undefined && modifies === undefined) {
+    if (cancels === "other" && orders === undefined && modifies === undefined && leverage === undefined) {
       return refusal(`The action ${String(action.type)} is not supported by the fake.`)
     }
     this.#seen.set(signer, [...seen, nonce])
     const account = state.account(signer)
+    if (leverage !== undefined) return changeLeverage(state, account, leverage)
     if (modifies !== undefined) return modifyOrders(state, account, modifies, now)
     if (orders !== undefined) {
       return action.grouping === "positionTpsl"

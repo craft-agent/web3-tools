@@ -4,7 +4,7 @@ import { ASSET_IDS_PER_DEX, BUILDER_ASSET_BASE, SPOT_ASSET_BASE, spotAssetId } f
 import { absolute, compareDecimals, formatExact, multiply } from "./decimal"
 import type { FakeAccount } from "./testing.account"
 import type { FakeOrderInput } from "./testing.orders"
-import type { FakeNetworkState } from "./testing.state"
+import type { FakeDex, FakeMarket, FakeNetworkState } from "./testing.state"
 import { decimalOf } from "./venue.decimal"
 
 /** What the venue says of an order whose price is off its tick: the order's own status, never a failure of the action. */
@@ -60,6 +60,19 @@ export function readOrders(action: Record<string, unknown>): WireOrder[] | undef
 /** What the venue lists for the asset an order names: its coin, its size decimals, its mid and whether it is a spot pair. */
 export type Listing = { coin: string; szDecimals: number; maxDecimals: number; mid: string | null; spot: boolean }
 
+/** The perp the asset id `asset` names: its market, its place in the dex that lists it, and that dex; `undefined` for an id that is no perp's or not listed. */
+export function perpOf(
+  state: FakeNetworkState,
+  asset: number,
+): { dex: FakeDex; index: number; market: FakeMarket } | undefined {
+  if (asset >= SPOT_ASSET_BASE && asset < BUILDER_ASSET_BASE) return undefined
+  const own = asset < SPOT_ASSET_BASE
+  const dex = state.dexs[own ? 0 : Math.floor((asset - BUILDER_ASSET_BASE) / ASSET_IDS_PER_DEX)]
+  const index = own ? asset : (asset - BUILDER_ASSET_BASE) % ASSET_IDS_PER_DEX
+  const market = dex?.markets[index]
+  return dex && market ? { dex, index, market } : undefined
+}
+
 /** What the venue lists for `asset`: `undefined` for an asset it does not list. */
 export function listingOf(state: FakeNetworkState, asset: number): Listing | undefined {
   if (asset >= SPOT_ASSET_BASE && asset < BUILDER_ASSET_BASE) {
@@ -70,11 +83,9 @@ export function listingOf(state: FakeNetworkState, asset: number): Listing | und
     const mid = figures.find((entry) => entry.coin === pair.name)?.midPx ?? null
     return { coin: pair.name, szDecimals: base.szDecimals, maxDecimals: SPOT_DECIMALS, mid, spot: true }
   }
-  const own = asset < SPOT_ASSET_BASE
-  const dex = state.dexs[own ? 0 : Math.floor((asset - BUILDER_ASSET_BASE) / ASSET_IDS_PER_DEX)]
-  const index = own ? asset : (asset - BUILDER_ASSET_BASE) % ASSET_IDS_PER_DEX
-  const market = dex?.markets[index]
-  if (!dex || !market) return undefined
+  const perp = perpOf(state, asset)
+  if (!perp) return undefined
+  const { dex, index, market } = perp
   const [, figures] = state.metaAndAssetCtxs(dex.name) as [unknown, { midPx: string | null }[]]
   const { szDecimals } = market
   return { coin: market.name, szDecimals, maxDecimals: PERP_DECIMALS, mid: figures[index]?.midPx ?? null, spot: false }

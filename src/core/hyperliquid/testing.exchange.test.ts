@@ -3,7 +3,7 @@ import { rmSync } from "node:fs"
 import { exchangeBodyOf } from "../signer/sign.hyperliquid"
 import type { L1Action } from "./action"
 import { FakeVenue, NO_SUCH_ORDER } from "./testing"
-import { CANCEL, LEVERAGE, OWNER, postTo, signedBy, walletOf } from "./write.fixtures"
+import { CANCEL, OWNER, postTo, signedBy, walletOf } from "./write.fixtures"
 
 const wallet = walletOf()
 afterAll(() => rmSync(wallet.stateDir, { recursive: true, force: true }))
@@ -124,16 +124,6 @@ describe("the fake exchange", () => {
     const inside = await signedBy(wallet, now - 2 * DAY_MS + 1, { expiresAfter: live })
     expect(await answerOf(postTo(fake, "testnet", exchangeBodyOf(inside)))).toMatchObject({ status: "ok" })
     expect(fake.testnet.exchange.nonces(OWNER)).toEqual([now, now - 2 * DAY_MS + 1])
-  })
-
-  test("any other kind of action is refused and uses no nonce", async () => {
-    const fake = venueWithOrders()
-    const answer = (await answerOf(
-      postTo(fake, "testnet", exchangeBodyOf(await signedBy(wallet, fake.now, { action: LEVERAGE }))),
-    )) as { status: string; response: string }
-    expect(answer.status).toBe("err")
-    expect(answer.response).toContain("not supported by the fake")
-    expect(fake.testnet.exchange.nonces(OWNER)).toEqual([])
   })
 
   test("a body of the wrong shape is 422, one that is not JSON 400, and a GET 405", async () => {
