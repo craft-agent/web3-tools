@@ -7,16 +7,28 @@ import { perpDexsAnswer, type PerpDexAnswer } from "./venue.dexs"
 import { perpListingAnswer, type PerpFiguresAnswer, type PerpMarketAnswer } from "./venue.perps"
 import type { InfoRequest, Venue } from "./venue"
 
+const NO_CROSS_MARGIN_MODE = "no_cross"
+
+/** The mode of a market whose isolated margin cannot be removed once it is added. */
+export const STRICT_ISOLATED_MARGIN_MODE = "strict_isolated"
+
 /** The margin modes the venue names, by the name it gives, and how a result words them. */
 const MARGIN_MODES: ReadonlyMap<string, string> = new Map([
-  ["noCross", "no_cross"],
-  ["strictIsolated", "strict_isolated"],
+  ["noCross", NO_CROSS_MARGIN_MODE],
+  ["strictIsolated", STRICT_ISOLATED_MARGIN_MODE],
 ])
 
 const NORMAL_MARGIN_MODE = "normal"
 
 /** The mode of a market whose venue sets only the deprecated `onlyIsolated` flag. */
 const ISOLATED_ONLY_MARGIN_MODE = "isolated_only"
+
+/** The margin modes that allow no cross margin: a market in one of them takes isolated leverage only. */
+export const ISOLATED_ONLY_MARGIN_MODES: readonly string[] = [
+  NO_CROSS_MARGIN_MODE,
+  STRICT_ISOLATED_MARGIN_MODE,
+  ISOLATED_ONLY_MARGIN_MODE,
+]
 
 /** One perp market of a dex, joined to its figures. */
 export type PerpMarket = {

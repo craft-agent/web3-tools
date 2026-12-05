@@ -33,7 +33,7 @@ export function lockedPlan({ sender, network, market, size, action }: LockedPlan
  * there passed a moment ago in this same call, so it is the market that moved: `stale`, and nothing is posted. The
  * effect must still be the one the prompt showed, and `checkPrices` holds the refusals that read the market's prices.
  */
-export function rebuildLocked<Plan extends LockedPlan>(
+export function rebuildLocked<Plan extends Pick<LockedPlan, "action">>(
   build: () => Promise<Plan>,
   locked: (plan: Plan) => VenuePlan,
   shown: Plan,

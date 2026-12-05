@@ -32,8 +32,19 @@ export type ResolvedMarket = ResolvedPerp | ResolvedSpot
 /** The mid and the mark price the venue lists for a market, as it wrote them; `null` where it lists none (a delisted perp has no mid). */
 export type ListedPrices = { mid: string | null; mark: string | null }
 
-/** A resolved market with the prices its listing carried, and the token a perp's dex holds its margin in (`null` for a spot pair). */
-export type ListedMarket = { market: ResolvedMarket; prices: ListedPrices; collateralToken: number | null }
+/** What a perp's listing says of its leverage: the most it takes and its margin mode, worded as `listing.perps.ts` words it. */
+export type PerpLimits = { maxLeverage: number; marginMode: string }
+
+/**
+ * A resolved market with the prices its listing carried, the token a perp's dex holds its margin in and a perp's
+ * leverage limits (`null` for both of a spot pair).
+ */
+export type ListedMarket = {
+  market: ResolvedMarket
+  prices: ListedPrices
+  collateralToken: number | null
+  limits: PerpLimits | null
+}
 
 /**
  * The market `coin` names, found in the venue's listing before the venue is asked about it, by its form: `@N` or a
@@ -58,6 +69,7 @@ export async function resolveListedMarket(venue: Venue, coin: string, dex?: stri
       },
       prices: { mid: pair.figures?.midPx ?? null, mark: pair.figures?.markPx ?? null },
       collateralToken: null,
+      limits: null,
     }
   }
   const target = perpTarget(coin, dex)
@@ -75,6 +87,7 @@ export async function resolveListedMarket(venue: Venue, coin: string, dex?: stri
     },
     prices: { mid: market.figures.midPx, mark: market.figures.markPx },
     collateralToken: listing.dex.collateral_token,
+    limits: { maxLeverage: market.maxLeverage, marginMode: market.marginMode },
   }
 }
 
