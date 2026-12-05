@@ -5,6 +5,7 @@ import { web3EvmSend } from "./core/evm/send"
 import { web3HyperliquidCancel } from "./core/hyperliquid/cancel"
 import { web3HyperliquidLeverage } from "./core/hyperliquid/leverage"
 import { web3HyperliquidModify } from "./core/hyperliquid/modify"
+import { web3HyperliquidMove } from "./core/hyperliquid/move"
 import { web3HyperliquidOrder } from "./core/hyperliquid/order"
 import { web3HyperliquidRead } from "./core/hyperliquid/read"
 import { web3HyperliquidReduce } from "./core/hyperliquid/reduce"
@@ -27,5 +28,6 @@ export const ALL_TOOLS: ToolSpec[] = [
   web3HyperliquidReduce,
   web3HyperliquidModify,
   web3HyperliquidLeverage,
+  web3HyperliquidMove,
   web3WalletRead,
 ]

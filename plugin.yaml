@@ -13,6 +13,7 @@ provides_tools:
   - web3_hyperliquid_cancel
   - web3_hyperliquid_leverage
   - web3_hyperliquid_modify
+  - web3_hyperliquid_move
   - web3_hyperliquid_order
   - web3_hyperliquid_read
   - web3_hyperliquid_reduce

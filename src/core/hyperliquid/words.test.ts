@@ -1,10 +1,12 @@
 import { afterEach, describe, expect, test } from "bun:test"
 import { templatePlaceholders, wholeCallDescription } from "../describe"
-import { translator, type Words } from "../words"
+import { EVM_TRANSLATIONS } from "../evm/words"
+import { mergeTranslations, translator, type Words } from "../words"
 import { addMarkets } from "./cancel.fixtures"
 import { CLOID_1, cancelArgs, cleanCancelRigs, makeCancelRig } from "./cancel.testing"
 import { leverageArgs, makeLeverageRig, marginArgs } from "./leverage.testing"
 import { OID_GOLD, OID_SPOT, makeModifyRig, modifyArgs } from "./modify.testing"
+import { makeMoveRig, NEW_DEST, PURR_ID, SAVINGS, sendArgs, transferArgs, withdrawArgs } from "./move.testing"
 import { cleanOrderRigs, makeOrderRig, orderArgs } from "./order.testing"
 import { makeReduceRig, reduceArgs, tpslArgs } from "./reduce.testing"
 import type { VenueToolRig } from "./venue.rig"
@@ -17,6 +19,7 @@ afterEach(() => {
 })
 
 const JA = HYPERLIQUID_TRANSLATIONS.ja as Words
+const SHARED_JA = mergeTranslations(EVM_TRANSLATIONS, HYPERLIQUID_TRANSLATIONS).ja as Words
 
 /** Every English word and template of the prompt `args` draw: the tool's title and intent, its headline, the labels, the value templates and the text's label. */
 async function wordsOf(rig: Pick<VenueToolRig<any, any>, "tool" | "ctx">, args: unknown): Promise<string[]> {
@@ -109,6 +112,26 @@ async function leverageWords(): Promise<string[]> {
   return (await Promise.all(calls.map((args) => wordsOf(rig, args)))).flat()
 }
 
+/** A withdrawal, a send of USDC and of a token (one to an own wallet, one that opens an account either way) and a transfer each way, from a standard account and from a unified one. */
+async function moveWords(): Promise<string[]> {
+  const rig = makeMoveRig()
+  const standard = [
+    withdrawArgs(),
+    withdrawArgs({ to: SAVINGS }),
+    sendArgs(),
+    sendArgs({ to: SAVINGS }),
+    sendArgs({ token: PURR_ID }),
+    sendArgs({ to: NEW_DEST }),
+    sendArgs({ to: NEW_DEST, token: PURR_ID }),
+    transferArgs({ to: "perp" }),
+    transferArgs({ to: "spot" }),
+  ]
+  const words = (await Promise.all(standard.map((args) => wordsOf(rig, args)))).flat()
+  rig.fake.testnet.account(OWNER).setMode("unifiedAccount")
+  words.push(...(await wordsOf(rig, withdrawArgs())), ...(await wordsOf(rig, sendArgs({ token: PURR_ID }))))
+  return words
+}
+
 async function promptWords(): Promise<Set<string>> {
   return new Set([
     ...(await cancelWords()),
@@ -116,16 +139,55 @@ async function promptWords(): Promise<Set<string>> {
     ...(await reduceWords()),
     ...(await modifyWords()),
     ...(await leverageWords()),
+    ...(await moveWords()),
   ])
 }
 
-describe("the Japanese words of the cancel, order, reduce, modify and leverage prompts", () => {
-  test("every word and template a prompt can draw has a Japanese entry that keeps its placeholders", async () => {
+describe("the Japanese words of the cancel, order, reduce, modify, leverage and move prompts", () => {
+  test("every word and template a prompt can draw has a Japanese entry, in the EVM table or this one, that keeps its placeholders", async () => {
     const english = await promptWords()
     expect(english.size).toBeGreaterThan(10)
     for (const text of english) {
+      expect(Object.hasOwn(SHARED_JA, text), text).toBe(true)
+      expect(templatePlaceholders(SHARED_JA[text]!), text).toEqual(templatePlaceholders(text))
+    }
+  })
+
+  test("the move prompt draws every word of its own, and takes the shared ones from the EVM table", async () => {
+    const english = new Set(await moveWords())
+    for (const text of [
+      "Move funds on Hyperliquid",
+      "Withdraw {amount} USDC from {network} to {chain}",
+      "Send {amount} {token} on {network}",
+      "Transfer {amount} USDC on {network}",
+      "Chain",
+      "From",
+      "Opens an account",
+      "Moves",
+      "the perp balance",
+      "the spot balance",
+      "{amount} {token}",
+      "at most {fee} USDC, taken from the amount",
+      '{id} named "{name}"',
+      "1 USDC, taken from the amount",
+      "1 USDC, taken beside the amount",
+      "from the spot balance to the perp balance",
+      "from the perp balance to the spot balance",
+    ]) {
+      expect(english.has(text), text).toBe(true)
       expect(Object.hasOwn(JA, text), text).toBe(true)
-      expect(templatePlaceholders(JA[text]!), text).toEqual(templatePlaceholders(text))
+    }
+    for (const text of [
+      "Recipient",
+      "Own wallet",
+      "your wallet {wallet}",
+      "not one of your wallets",
+      "Token",
+      "Amount",
+      "Max fee",
+    ]) {
+      expect(english.has(text), text).toBe(true)
+      expect(Object.hasOwn(JA, text), text).toBe(false)
     }
   })
 
@@ -203,9 +265,10 @@ describe("the Japanese words of the cancel, order, reduce, modify and leverage p
     }
   })
 
-  test("the table holds nothing the prompts no longer draw", async () => {
+  test("the table holds nothing the prompts no longer draw, and nothing the EVM table already has", async () => {
     const english = await promptWords()
-    expect(Object.keys(JA).filter((text) => !english.has(text))).toEqual([])
+    const evm = EVM_TRANSLATIONS.ja as Words
+    expect(Object.keys(JA).filter((text) => !english.has(text) || Object.hasOwn(evm, text))).toEqual([])
   })
 
   test("a translator takes each entry as it is, none dropped for its placeholders or length", () => {
