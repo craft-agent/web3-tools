@@ -1099,8 +1099,9 @@ and every entry point checks them the same way.
   the venue's old bridge for any move, and the sender itself for a send. A
   withdrawal to the wallet's own address on the chain is the usual one.
 - **HyperEVM is a table of its own and no chain a call can name.** It is
-  read for a withdrawal's fee and a deposit's contracts, and nothing is sent
-  from it.
+  read for a withdrawal's fee and for what opening an account costs a
+  deposit, it holds the contracts a deposit is forwarded to, and nothing is
+  sent from it.
 - **An unanswered move holds the next move**, and nothing else. A move takes
   no expiry, so the next one first tries to learn what became of it: past the
   venue's two days for a nonce, or once the venue has taken a hundred later
@@ -1115,6 +1116,29 @@ and every entry point checks them the same way.
   earlier one can no longer be taken.
 - **A withdrawal and a send count in `sends_per_hour`**, as what leaves a
   wallet; a transfer between an account's own balances does not.
+- **A deposit is two transactions on an EVM chain, each a call of
+  `web3_hyperliquid_deposit`**, since a write is one transaction with one
+  prompt and one ledger row. The first approves exactly the amount of the
+  chain's USDC to Circle's messenger: the only allowance any tool sets, to a
+  spender that comes from the table. The second burns it for HyperEVM
+  (`depositForBurnWithHook`), and is refused while the allowance is short,
+  naming the first.
+- **Nothing about where a deposit goes is an argument but the balance.** The
+  mint's recipient and the destination's caller are both Circle's forwarder
+  on HyperEVM, from the table, since a wrong one loses the funds; the hook
+  names the sender's own Hyperliquid account, never another's, and the perp
+  or the spot balance the call chose; the finality asked is the fast one.
+- **Circle's fee on a deposit is capped by a ceiling the call carries**, in
+  USDC's smallest unit, which is the burn's own `maxFee`. It is checked
+  against Circle's quote for the transfer when the prompt is drawn and again
+  before signing, and comes out of the amount. The transaction's gas has its
+  `max_fee` as every EVM write has.
+- **On testnet a deposit is refused for an account that has none on mainnet,
+  and above 1000 USDC**: Circle's testnet forwards to no other and fails
+  without a word. It is the one read a testnet call makes of mainnet.
+- **The tool reports the transaction, not the credit.** The burn landing is
+  what it waits for; the account is credited when Circle forwards it, which
+  the account's ledger at the venue shows.
 - **A venue action pays the venue no fee to be taken**, so it takes no
   `max_fee` for one. A withdrawal's `max_fee` is the ceiling on Circle's fee.
 
@@ -1301,6 +1325,24 @@ worst` for a market order: the price the call carries, never the mid.
   `web3_hyperliquid_move`, a transfer:
   - `Moves`: `from the spot balance to the perp balance`, or the reverse.
   - `Amount`.
+
+  `web3_hyperliquid_deposit`, an approval:
+  - `Spender`: Circle's messenger, by its address whole and what it is.
+  - `Token`: the chain's USDC, as an EVM send shows a token.
+  - `Approves`: the amount, and that it is for one deposit.
+  - `Max fee`: as an EVM write's.
+
+  `web3_hyperliquid_deposit`, a deposit:
+  - `Credits`: `this wallet's own Hyperliquid account`, and its perp or its
+    spot balance.
+  - `Account`: that account's address, whole.
+  - `Token`: as above.
+  - `Opens an account`: only when the account does not exist on the network
+    credited: the fee, taken from what arrives.
+  - `Amount`: what is burned.
+  - `Circle fee`: the ceiling the call carries, taken from the amount. Never
+    Circle's quote, which moves.
+  - `Max fee`: as an EVM write's.
 
 ## Grants
 
