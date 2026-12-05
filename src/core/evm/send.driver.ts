@@ -3,6 +3,7 @@ import type { Ledger, LedgerRow } from "../ledger/store"
 import { RpcRefusal } from "../rpc/client"
 import { rawTransactionHex, signEvmTransaction, type SignedEvmTransaction } from "../signer/sign"
 import { settleQuietly, type SignedWrite, type WriteDriver } from "../write/pipeline"
+import { quotedText } from "../write/quote"
 import { capFees, quoteFees } from "./fees"
 import { transactionCount, type EvmCall } from "./reads"
 import type { LockedPlan, SendEnv } from "./send.build"
@@ -22,12 +23,6 @@ const ALREADY_KNOWN = /already known|known transaction|already imported/i
  */
 const NOT_TAKEN =
   /nonce too low|nonce too high|insufficient funds|txpool is full|underpriced|intrinsic gas too low|exceeds block gas limit|gas limit reached|fee cap less than block base fee|max fee per gas less than block base fee|invalid sender|invalid chain id|transaction type not supported|tx type not supported|exceeds the configured cap/i
-
-/** The most of a node's refusal an error quotes. */
-const MAX_NODE_MESSAGE = 200
-
-/** A run of hex digits too long for a hash or an address: it could be the transaction itself, which no error carries. */
-const LONG_HEX = /(?:0x)?[0-9a-fA-F]{66,}/g
 
 function sameCall(a: EvmCall, b: EvmCall): boolean {
   return a.from === b.from && a.to === b.to && a.value === b.value && a.data === b.data
@@ -70,7 +65,7 @@ async function resolveOpenRows(
 }
 
 function refusedError({ chain }: SendEnv, row: LedgerRow, message: string): ToolError {
-  const reason = message.replace(LONG_HEX, "…").slice(0, MAX_NODE_MESSAGE)
+  const reason = quotedText(message)
   return new ToolError(
     "upstream_error",
     `The network refused the transaction on ${chain.name}: ${reason === "" ? "it gave no reason" : reason}. Nothing was sent.`,

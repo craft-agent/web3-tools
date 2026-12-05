@@ -9,6 +9,12 @@ const KIND = /^[a-z0-9_]{1,32}$/
 /** The longest note a row holds: fixed text the package writes, such as why a send was rejected. */
 export const MAX_NOTE_LENGTH = 200
 
+/**
+ * The families a row belongs to. `hyperliquid` is the venue's: its hash is the digest that was signed, its accounts
+ * are EVM addresses, its chain is the network's key and its nonce the action's, in milliseconds.
+ */
+export const FAMILIES = ["evm", "solana", "hyperliquid"] as const
+
 /** Where a row stands: `unknown` until the broadcast has an answer; `confirmed`, `failed` and `rejected` are final. */
 export const OUTCOMES = ["unknown", "pending", "confirmed", "failed", "rejected"] as const
 
@@ -32,7 +38,7 @@ export const ledgerRowSchema = z
     id: z.string().regex(/^[0-9a-f]{16}$/),
     created_at: z.iso.datetime(),
     updated_at: z.iso.datetime(),
-    family: z.enum(["evm", "solana"]),
+    family: z.enum(FAMILIES),
     chain: z.string().min(1),
     sender: z.string().min(1),
     recipient: z.string().min(1),
@@ -46,7 +52,7 @@ export const ledgerRowSchema = z
     block: digits.nullable(),
     note: z.string().max(MAX_NOTE_LENGTH).nullable(),
   })
-  .refine((row) => (row.family === "evm" ? EVM_HASH : BASE58_SIGNATURE).test(row.hash), {
+  .refine((row) => (row.family === "solana" ? BASE58_SIGNATURE : EVM_HASH).test(row.hash), {
     path: ["hash"],
     message: "not a hash of the row's family",
   })
@@ -80,9 +86,15 @@ export function canTransition(from: LedgerRow["outcome"], to: LedgerRow["outcome
   return TRANSITIONS[from].includes(to)
 }
 
-/** The rows of the sends made at or after `sinceMs` (epoch milliseconds), in the order given. */
+/**
+ * The rows of the sends made at or after `sinceMs` (epoch milliseconds), in the order given. A venue's row is no send:
+ * none of its actions moves funds yet, so `sends_per_hour` leaves them out.
+ */
 export function sentSince(rows: readonly LedgerRow[], sinceMs: number): LedgerRow[] {
-  return rows.filter((row) => SENT_OUTCOMES.includes(row.outcome) && Date.parse(row.created_at) >= sinceMs)
+  return rows.filter(
+    (row) =>
+      row.family !== "hyperliquid" && SENT_OUTCOMES.includes(row.outcome) && Date.parse(row.created_at) >= sinceMs,
+  )
 }
 
 /** Whether a row still awaits a result, so its sender sends nothing else on the chain. */
@@ -90,9 +102,9 @@ export function isOpen(row: LedgerRow): boolean {
   return row.outcome === "unknown" || row.outcome === "pending"
 }
 
-/** Whether two addresses or hashes of a family are the same: EVM ones ignore case. */
+/** Whether two addresses or hashes of a family are the same: EVM ones, and the venue's, ignore case. */
 export function sameIdentifier(family: LedgerRow["family"], a: string, b: string): boolean {
-  return family === "evm" ? a.toLowerCase() === b.toLowerCase() : a === b
+  return family === "solana" ? a === b : a.toLowerCase() === b.toLowerCase()
 }
 
 /** The refusal for a file that cannot be read as it is, naming where. */

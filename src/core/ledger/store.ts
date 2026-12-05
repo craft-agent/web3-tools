@@ -49,7 +49,7 @@ export type LedgerChange = Pick<LedgerRow, "outcome"> & { block?: LedgerRow["blo
 export type Ledger = {
   /** The rows in order of first appearance, each as of its last line. */
   readonly rows: readonly LedgerRow[]
-  /** The row with this hash (EVM hashes ignore case). */
+  /** The row with this hash (EVM and venue hashes ignore case). */
   find(hash: string): LedgerRow | undefined
   /** The rows of this sender on this chain that await a result (`unknown` or `pending`). */
   open(family: LedgerRow["family"], chain: string, sender: string): LedgerRow[]
