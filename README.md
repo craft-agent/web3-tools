@@ -484,6 +484,10 @@ cannot tell from a window with no fills. `coin` (a perp or a spot pair; `dex`
 only to name it) reviews one market; a spot pair has no funding, so its review
 asks for none, and `coverage.payments` and the funding total are null.
 
+#### Delegating Hyperliquid orders
+
+A grant over `web3_hyperliquid_order` (see [Writes no one is there to approve](#writes-no-one-is-there-to-approve)) can set four bounds, each checked when the call is made. `market` names the markets by path (`testnet/perp/BTC`, `mainnet/dex/xyz`, `mainnet/spot`). `notional` is the most one order may cost, in whole units of the token its market settles in: its size times the higher of its price and the market's, rounded up; nothing is converted between tokens, so a grant that names markets of two tokens bounds each in its own. `leverage` is the highest the wallet may have set on the market. `exposure` is the most the wallet may hold on the order's dex once the order is placed, in whole units of that dex's token: its positions, its open orders that are not reduce-only and the order itself, whoever opened them. Exposure is read from the venue when the grant is checked, so it is a check at one moment and not a guarantee: an order or a fill from elsewhere can land before the venue takes the action. A spot order has no position to count, so no grant that sets `exposure` covers one. If the venue cannot be read, a grant that sets a bound refuses the call. A grant that sets no bound covers every order on its targets, whatever its size, so set them. What can only reduce exposure is delegated by a grant over a tool that can only reduce it, the cancel today.
+
 ### Wallets (`wallet`)
 
 On by default. Lists the wallets the tools can sign with and their addresses without a request.
