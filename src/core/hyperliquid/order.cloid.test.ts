@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test"
 import { keccak_256 } from "@noble/hashes/sha3.js"
 import type { L1Action } from "./action"
-import { cloidOf, withCloids, withoutCloids } from "./order.cloid"
+import { carriesCloids, cloidOf, withCloids, withoutCloids } from "./order.cloid"
 import { OWNER } from "./write.fixtures"
 
 const NONCE = 1_781_526_896_789
@@ -62,6 +62,20 @@ describe("withCloids and withoutCloids", () => {
     expect(ORDER.orders.every((order) => order.cloid === undefined)).toBe(true)
     expect(withoutCloids(signed)).toEqual(ORDER)
     expect(JSON.stringify(withoutCloids(signed))).toBe(JSON.stringify(ORDER))
+  })
+
+  test("a modify's new order gets the id of the first place, the id it replaces is kept, and taking it away gives back the action", () => {
+    const modify = {
+      type: "batchModify",
+      modifies: [{ oid: 1001, order: ORDER.orders[0]! }],
+    } as const
+    const signed = withCloids(modify, OWNER, NONCE)
+    expect(signed.modifies[0]).toMatchObject({ oid: 1001, order: { cloid: cloidOf(OWNER, NONCE, 0) } })
+    expect(modify.modifies[0].order).not.toHaveProperty("cloid")
+    expect(withoutCloids(signed)).toEqual(modify)
+    expect(carriesCloids(modify)).toBe(true)
+    expect(carriesCloids(ORDER)).toBe(true)
+    expect(carriesCloids({ type: "cancel", cancels: [{ asset: 0, oid: 1 }] })).toBe(false)
   })
 
   test("an action that is no order action is left as it is", () => {

@@ -9,7 +9,7 @@ import { quotedText } from "../write/quote"
 import type { WriteEnv, WritePlan } from "../write/types"
 import { l1ActionWire, type L1Action } from "./action"
 import { noneTookEffect, parseExchangeAnswer, type ExchangeAnswer } from "./exchange.answer"
-import { cloidOf, ORDER_LEDGER_KIND, withCloids, withoutCloids } from "./order.cloid"
+import { carriesCloids, CLOID_LEDGER_KINDS, cloidOf, withCloids, withoutCloids } from "./order.cloid"
 import { lookUpOrder } from "./order.lookup"
 import type { Venue } from "./venue"
 
@@ -64,14 +64,15 @@ function nonceFloor(ledger: Ledger, chain: string, sender: string): number | und
 }
 
 /**
- * Settles, oldest first, each open order row of `sender` on `chain` by looking its first client order id up at the
- * venue: found, the row is `confirmed`; not found after its expiry and the clocks' slack, it can no longer be taken
- * and the row is `rejected`; not found before that, the write is `stale` and nothing is sent, since a second order sent
- * now could fill beside the first. A lookup that fails is thrown. Rows of other kinds (a cancel) are left as they are.
+ * Settles, oldest first, each open row of `sender` on `chain` whose action carries client order ids (an order, a
+ * reduce, a modify) by looking its first client order id up at the venue: found, the row is `confirmed`; not found
+ * after its expiry and the clocks' slack, it can no longer be taken and the row is `rejected`; not found before that,
+ * the write is `stale` and nothing is sent, since a second order sent now could fill beside the first. A lookup that
+ * fails is thrown. Rows of other kinds (a cancel) are left as they are.
  */
 async function resolveHeldRows(ledger: Ledger, venue: Venue, chain: string, sender: string): Promise<void> {
   for (const row of ledger.open("hyperliquid", chain, sender)) {
-    if (row.kind !== ORDER_LEDGER_KIND) continue
+    if (!CLOID_LEDGER_KINDS.includes(row.kind)) continue
     if (row.nonce === null) {
       throw new ToolError(
         "internal_error",
@@ -174,7 +175,7 @@ async function signAction(
       network: plan.network,
       nonce,
       expiresAfter: nonce + ACTION_VALIDITY_MS,
-      action: action.type === "order" ? withCloids(action, plan.sender.address, nonce) : action,
+      action: carriesCloids(action) ? withCloids(action, plan.sender.address, nonce) : action,
     },
     runtime,
     stateDir,

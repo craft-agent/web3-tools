@@ -32,6 +32,18 @@ describe("effectOf", () => {
     expect(effectOf(orders([0, true], [0, false]))).toBe("increase")
   })
 
+  test("a modify reduces only when its new order is reduce-only on a perp", () => {
+    const modify = (asset: number, reduceOnly: boolean) => ({
+      type: "batchModify" as const,
+      modifies: [{ order: { asset, reduceOnly } }],
+    })
+    expect(effectOf(modify(0, true))).toBe("reduce")
+    expect(effectOf(modify(110_000, true))).toBe("reduce")
+    expect(effectOf(modify(0, false))).toBe("increase")
+    expect(effectOf(modify(10_107, true))).toBe("increase")
+    expect(effectOf({ type: "batchModify", modifies: [] })).toBe("increase")
+  })
+
   test("a spot order increases even when it is reduce-only, and so does an action with no orders to read", () => {
     expect(effectOf(orders([10_107, true]))).toBe("increase")
     expect(effectOf(orders([10_000, true]))).toBe("increase")
