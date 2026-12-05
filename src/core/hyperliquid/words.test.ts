@@ -3,6 +3,7 @@ import { templatePlaceholders, wholeCallDescription } from "../describe"
 import { translator, type Words } from "../words"
 import { addMarkets } from "./cancel.fixtures"
 import { CLOID_1, cancelArgs, cleanCancelRigs, makeCancelRig } from "./cancel.testing"
+import { leverageArgs, makeLeverageRig, marginArgs } from "./leverage.testing"
 import { OID_GOLD, OID_SPOT, makeModifyRig, modifyArgs } from "./modify.testing"
 import { cleanOrderRigs, makeOrderRig, orderArgs } from "./order.testing"
 import { makeReduceRig, reduceArgs, tpslArgs } from "./reduce.testing"
@@ -95,16 +96,30 @@ async function modifyWords(): Promise<string[]> {
   return (await Promise.all(calls.map((args) => wordsOf(rig, args)))).flat()
 }
 
+/** A leverage set in each mode and margin added and removed, on the venue's own dex and on a builder dex's collateral token. */
+async function leverageWords(): Promise<string[]> {
+  const rig = makeLeverageRig()
+  const calls = [
+    leverageArgs(),
+    leverageArgs({ mode: "isolated" }),
+    marginArgs(),
+    marginArgs({ direction: "remove" }),
+    marginArgs({ coin: "iso:ONLY" }),
+  ]
+  return (await Promise.all(calls.map((args) => wordsOf(rig, args)))).flat()
+}
+
 async function promptWords(): Promise<Set<string>> {
   return new Set([
     ...(await cancelWords()),
     ...(await orderWords()),
     ...(await reduceWords()),
     ...(await modifyWords()),
+    ...(await leverageWords()),
   ])
 }
 
-describe("the Japanese words of the cancel, order, reduce and modify prompts", () => {
+describe("the Japanese words of the cancel, order, reduce, modify and leverage prompts", () => {
   test("every word and template a prompt can draw has a Japanese entry that keeps its placeholders", async () => {
     const english = await promptWords()
     expect(english.size).toBeGreaterThan(10)
@@ -168,6 +183,24 @@ describe("the Japanese words of the cancel, order, reduce and modify prompts", (
     }
     const orders = [...english].filter((text) => /^(buy|sell) limit, /.test(text))
     expect(orders).toHaveLength(12)
+  })
+
+  test("the leverage prompt draws every word of its own", async () => {
+    const english = new Set(await leverageWords())
+    for (const text of [
+      "Set Hyperliquid leverage or margin",
+      "Set the leverage of {coin} on {network}",
+      "Change the isolated margin of {coin} on {network}",
+      "Change",
+      "reduce",
+      "increase",
+      "set leverage to {leverage}x, cross",
+      "set leverage to {leverage}x, isolated",
+      "add {amount} {token} to the isolated margin",
+      "remove {amount} {token} from the isolated margin",
+    ]) {
+      expect(english.has(text), text).toBe(true)
+    }
   })
 
   test("the table holds nothing the prompts no longer draw", async () => {

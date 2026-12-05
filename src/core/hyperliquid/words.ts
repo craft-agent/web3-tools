@@ -2,9 +2,9 @@ import type { Translations } from "../words"
 
 /**
  * The translations of the words of the Hyperliquid write tools' prompts (`web3_hyperliquid_cancel`,
- * `web3_hyperliquid_order`, `web3_hyperliquid_reduce` and `web3_hyperliquid_modify`): their titles and intents,
- * headline templates, fact labels, value templates and text labels, each keyed by the English text the code writes. A
- * translated template holds the placeholders of the English one.
+ * `web3_hyperliquid_order`, `web3_hyperliquid_reduce`, `web3_hyperliquid_modify` and `web3_hyperliquid_leverage`):
+ * their titles and intents, headline templates, fact labels, value templates and text labels, each keyed by the
+ * English text the code writes. A translated template holds the placeholders of the English one.
  */
 export const HYPERLIQUID_TRANSLATIONS: Translations = {
   ja: {
@@ -16,6 +16,8 @@ export const HYPERLIQUID_TRANSLATIONS: Translations = {
     "About to reduce a position on Hyperliquid": "Hyperliquid のポジションを縮小しようとしています",
     "Modify a Hyperliquid order": "Hyperliquid の注文の変更",
     "About to modify an order on Hyperliquid": "Hyperliquid の注文を変更しようとしています",
+    "Set Hyperliquid leverage or margin": "Hyperliquid のレバレッジと証拠金の設定",
+    "About to change leverage or margin on Hyperliquid": "Hyperliquid のレバレッジまたは証拠金を変更しようとしています",
 
     "Cancel {count} order on {network}": "{network} の注文 {count} 件をキャンセル",
     "Cancel {count} orders on {network}": "{network} の注文 {count} 件をキャンセル",
@@ -23,6 +25,8 @@ export const HYPERLIQUID_TRANSLATIONS: Translations = {
     "Sell {size} {coin} on {network}": "{network} で {coin} を {size} 売る",
     "Reduce {coin} by {size} on {network}": "{network} で {coin} を {size} 減らす",
     "Modify an order on {coin} on {network}": "{network} の {coin} の注文を変更",
+    "Set the leverage of {coin} on {network}": "{network} の {coin} のレバレッジを設定",
+    "Change the isolated margin of {coin} on {network}": "{network} の {coin} の分離マージンを変更",
 
     Effect: "影響",
     Market: "マーケット",
@@ -35,6 +39,7 @@ export const HYPERLIQUID_TRANSLATIONS: Translations = {
     "Stop loss": "損切り",
     Size: "サイズ",
     Notional: "注文金額",
+    Change: "変更内容",
 
     reduce: "エクスポージャーを減らす",
     increase: "エクスポージャーを増やす",
@@ -74,6 +79,10 @@ export const HYPERLIQUID_TRANSLATIONS: Translations = {
     "triggers at {trigger}, fills up to {price}": "{trigger} で発動し、{price} まで上げて約定",
     "{size} {coin}": "{size} {coin}",
     "{notional} {token}": "{notional} {token}",
+    "set leverage to {leverage}x, cross": "レバレッジを {leverage}x に設定（クロス）",
+    "set leverage to {leverage}x, isolated": "レバレッジを {leverage}x に設定（分離）",
+    "add {amount} {token} to the isolated margin": "分離マージンに {amount} {token} を追加",
+    "remove {amount} {token} from the isolated margin": "分離マージンから {amount} {token} を取り出す",
 
     "Order ids": "注文 ID",
     "Client order ids": "クライアント注文 ID",
