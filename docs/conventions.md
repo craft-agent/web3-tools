@@ -1070,8 +1070,9 @@ package adds to it.
   as `stale`. A read gives those beforehand.
 - **The facts of this package** are listed here with the tools that use them,
   as each domain ships. Each tool's labels come in this order, and the Japanese
-  words of every label and template are in `src/core/evm/words.ts` for EVM and
-  `src/core/solana/words.ts` for Solana.
+  words of every label and template are in `src/core/evm/words.ts` for EVM,
+  `src/core/solana/words.ts` for Solana and `src/core/hyperliquid/words.ts`
+  for Hyperliquid.
 
   `web3_evm_send`:
   - `Recipient`: the address that receives, whole, in checksum case; the one an
@@ -1123,14 +1124,30 @@ package adds to it.
     every spend.
   - `Max fee`: as above.
 
+  `web3_hyperliquid_cancel`:
+  - `Effect`: `reduce`, computed from the action that is signed and never from
+    the arguments. It is the first fact of every tool that trades.
+  - `Market`: the coin as the venue names it, with `perp`, `perp on the dex
+<name>` or `spot`.
+  - `Orders`: how many. The ids are the prompt's text, one a line, since ten
+    client order ids fit no fact.
+
 ## Grants
 
 - **Every write tool declares the bounds a grant can limit**, settled with
   its domain: the chain, the token, the recipient, the amount and the fee
   ceiling for a send (in smallest units, since a `max` bound is a whole
-  number), and the markets, an order's notional, reduce-only and the leverage
-  for an order. A person delegates Hyperliquid orders this way, with no
-  mechanism of the package's own.
+  number), and the markets, an order's notional, the leverage and the
+  account's exposure for an order. A person delegates Hyperliquid orders this
+  way, with no mechanism of the package's own; what can only reduce is a tool
+  of its own, so a grant over that tool is the delegation.
+- **A grant names a Hyperliquid market by its path**, from the broadest part
+  to the narrowest: `<network>/perp/<coin>` on the venue's own dex,
+  `<network>/dex/<dex>/<coin>` on a builder's, `<network>/spot/@<index>` for a
+  spot pair. A bound of `mainnet/perp` then covers every perp of the venue's
+  dex and `mainnet/dex/xyz` one builder's. A spot pair goes by its index,
+  never its ticker, which look-alike pairs share; a name that holds the
+  separator is not measured, so no grant covers it.
 
 ## Text read from chains and the venue
 
