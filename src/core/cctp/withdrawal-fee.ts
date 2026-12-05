@@ -1,9 +1,7 @@
-import { hyperEvm } from "../chains/hyperevm"
 import type { HyperliquidNetworkKey } from "../chains/hyperliquid"
-import { ToolError } from "../errors"
-import { bytesOfHex, readWord, word, WORD_BYTES } from "../evm/abi"
-import { callView } from "../evm/reads"
-import { evmClient, type ClientOptions } from "../rpc/client"
+import { word } from "../evm/abi"
+import type { ClientOptions } from "../rpc/client"
+import { readFeeWord } from "./fee-word"
 
 /** The first four bytes of the Keccak-256 of `calculateCrossChainWithdrawalFee(bool,uint32)`, as 8 hex digits. */
 export const WITHDRAWAL_FEE_SELECTOR = "e26f7d23"
@@ -27,12 +25,5 @@ export async function readWithdrawalFee(
   destinationDomain: number,
   options: ClientOptions = {},
 ): Promise<bigint> {
-  const evm = hyperEvm(network)
-  const client = evmClient(evm, options)
-  const answer = await callView(client, evm.coreDepositWallet, feeCall(destinationDomain))
-  const bytes = answer.reverted ? undefined : bytesOfHex(answer.data)
-  if (bytes?.length !== WORD_BYTES) {
-    throw new ToolError("upstream_error", `${client.name} did not give the withdrawal fee as one number.`)
-  }
-  return readWord(bytes, 0)
+  return readFeeWord(network, feeCall(destinationDomain), "the withdrawal fee", options)
 }
