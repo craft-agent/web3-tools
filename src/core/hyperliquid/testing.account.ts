@@ -1,4 +1,5 @@
-import { add, formatExact } from "./decimal"
+import { add, formatExact, type Decimal } from "./decimal"
+import { FakeSpotBalances, type FakeBalanceInput, type TokenList } from "./testing.balances"
 import { baseFees, defaultVolumes, fakeFeesAnswer, type FakeDailyVolume, type FakeFees } from "./testing.fees"
 import { FakeFills, type FakeFillInput, type FakeFillRun } from "./testing.fills"
 import {
@@ -12,19 +13,9 @@ import {
 } from "./testing.history"
 import { FakeOrders, type FakeOpenOrder, type FakeOrderInput } from "./testing.orders"
 import { dexOfCoin, fakePerpStateAnswer, type FakePerpSummary, type FakePositionInput } from "./testing.perp"
-import type { FakeToken } from "./testing.state"
 import { decimalOf } from "./venue.decimal"
 
-/** A spot balance to add: its total, and what else a test needs; the rest has a default. */
-export type FakeBalanceInput = {
-  total: string
-  hold?: string
-  entryNtl?: string
-  /** The token's index; by default the index of the token the fake lists under the coin's name, none when it lists none. `null` gives no index. */
-  token?: number | null
-}
-
-type TokenList = () => readonly Pick<FakeToken, "name" | "index">[]
+export type { FakeBalanceInput } from "./testing.balances"
 
 /** The leverage an account has set on a market, as `activeAssetData` gives it. */
 export type FakeLeverage = { type: "cross" | "isolated"; value: number }
@@ -40,13 +31,12 @@ const DEFAULT_LEVERAGE: FakeLeverage = { type: "cross", value: 20 }
  * or an order whose coin has a dex's prefix (`xyz:GOLD`) belongs to that dex, any other to the venue's own.
  */
 export class FakeAccount {
-  readonly #tokens: TokenList
   readonly #orders = new FakeOrders()
   readonly #fills = new FakeFills()
   readonly #payments = new FakePayments()
   readonly #ledger = new FakeLedger()
   readonly #portfolio = new FakePortfolio()
-  readonly #balances: unknown[] = []
+  readonly #spot: FakeSpotBalances
   readonly #positions = new Map<string | null, [string, FakePositionInput][]>()
   readonly #summaries = new Map<string | null, FakePerpSummary>()
   readonly #leverage = new Map<string, FakeLeverage>()
@@ -57,7 +47,7 @@ export class FakeAccount {
 
   /** `seen` is whether the venue knows the address: one it does not is `missing`, with no volume. */
   constructor(tokens: TokenList, seen: boolean) {
-    this.#tokens = tokens
+    this.#spot = new FakeSpotBalances(tokens)
     this.#role = { role: seen ? "user" : "missing" }
     this.#volumes = defaultVolumes(seen)
   }
@@ -88,13 +78,46 @@ export class FakeAccount {
 
   /** Adds a spot balance. */
   addBalance(coin: string, input: FakeBalanceInput): this {
-    const token = input.token === undefined ? this.#tokens().find((entry) => entry.name === coin)?.index : input.token
-    this.#balances.push({
-      coin,
-      ...(token === undefined || token === null ? {} : { token }),
-      total: input.total,
-      hold: input.hold ?? "0.0",
-      entryNtl: input.entryNtl ?? "0.0",
+    this.#spot.add(coin, input)
+    return this
+  }
+
+  /** What the venue says is available of the token with this index after maintenance, which an account of a mode that keeps one balance has (`tokenToAvailableAfterMaintenance`). */
+  setAvailableAfterMaintenance(token: number, figure: string): this {
+    this.#spot.setCap(token, figure)
+    return this
+  }
+
+  /** The venue's word for the account's mode. */
+  mode(): string {
+    return this.#mode
+  }
+
+  /** What is free of the spot token with this index: its total less its hold. */
+  spotFree(token: number): Decimal {
+    return this.#spot.free(token)
+  }
+
+  /** Moves `delta`, which is signed, of the spot token with this index. */
+  moveSpot(token: number, delta: Decimal): this {
+    this.#spot.move(token, delta)
+    return this
+  }
+
+  /** What the venue's own dex lets the account withdraw: the perp balance a move draws on. */
+  perpFree(): Decimal {
+    return decimalOf(this.#summaries.get(null)?.withdrawable ?? "0.0")
+  }
+
+  /** Moves `delta`, which is signed, of the venue's own dex's USDC: what is withdrawable, the account value and the raw balance each change by it. */
+  movePerp(delta: Decimal): this {
+    const summary = this.#summaries.get(null) ?? {}
+    const shifted = (figure: string | undefined) => formatExact(add(decimalOf(figure ?? "0.0"), delta))
+    this.#summaries.set(null, {
+      ...summary,
+      withdrawable: shifted(summary.withdrawable),
+      accountValue: shifted(summary.accountValue),
+      rawUsd: shifted(summary.rawUsd),
     })
     return this
   }
@@ -291,7 +314,7 @@ export class FakeAccount {
 
   /** The answer to `spotClearinghouseState`. */
   spotAnswer(): unknown {
-    return { balances: this.#balances }
+    return this.#spot.answer()
   }
 
   /** The answer to `clearinghouseState` for the dex `dex` names (`null` for the own dex); zeros when it holds nothing. */

@@ -4,14 +4,18 @@ import { isToolError } from "../errors"
 import type { FakeHttpAnswer } from "../http/testing"
 import type { WireAction } from "./action"
 import { l1ActionHash, l1Digest } from "./action.prepare"
+import { userSignedAction } from "./action.user"
 import { perpAssetId, spotAssetId } from "./assets"
 import { recoverVenueSigner } from "./signature"
+import { applyMove, type FakeWithdrawal } from "./testing.exchange.apply"
 import { changeLeverage, isLeverageChange, readLeverageChange } from "./testing.exchange.leverage"
+import { isMoveAction, readMove, type PostedMove } from "./testing.exchange.move"
 import { modifyOrders, readModifies } from "./testing.exchange.modify"
 import { placeOrders, readOrders } from "./testing.exchange.order"
 import { placePositionTpsl } from "./testing.exchange.reduce"
 import type { FakeOpenOrder } from "./testing.orders"
 import type { FakeNetworkState } from "./testing.state"
+import { typedDigest } from "./typed"
 
 /** The path the venue takes a signed action at. */
 export const EXCHANGE_PATH = "/exchange"
@@ -100,11 +104,14 @@ function isApplied(fault: FakeExchangeFault | undefined): fault is { applied: Ex
  * bytes signed. It keeps the nonces it has seen for each account, refuses a nonce seen before or outside its window
  * and an expiry that has passed, applies `cancel` and `cancelByCloid` to the account's open orders, places `order`
  * actions (see `placeOrders`, and `placePositionTpsl` for the grouping `positionTpsl`) and replaces an open order for
- * a `batchModify` (see `modifyOrders`) and applies a leverage or margin change (see `changeLeverage`); any other kind of
- * action is refused as not supported. `inject` makes it misbehave, and `nonces` lists what an account used.
+ * a `batchModify` (see `modifyOrders`) and applies a leverage or margin change (see `changeLeverage`) and the five
+ * actions the user signs as typed data, which it holds to the same checks (see `serveMove` and `applyMove`); any other
+ * kind of action is refused as not supported. `inject` makes it misbehave, `nonces` lists what an account used and
+ * `withdrawals` the withdrawals it took.
  */
 export class FakeExchange {
   readonly #seen = new Map<string, number[]>()
+  readonly #withdrawals: FakeWithdrawal[] = []
   readonly #faults: { fault: FakeExchangeFault; once: boolean }[] = []
 
   /** Makes the next request, or each request, fail as `fault` says; see {@link FakeExchangeFault}. */
@@ -118,6 +125,11 @@ export class FakeExchange {
     return this.#seen.get(address.toLowerCase()) ?? []
   }
 
+  /** The withdrawals the venue has taken, in order: who signed them, the amount, the balance it came from, the CCTP domain and the recipient. */
+  withdrawals(): readonly FakeWithdrawal[] {
+    return this.#withdrawals
+  }
+
   /** The answer to one post at `now`, a fault the test injected taking the place of the venue's. */
   handle(network: HyperliquidNetworkKey, state: FakeNetworkState, body: unknown, now: number): FakeExchangeAnswer {
     const fault = this.#takeFault()
@@ -126,6 +138,49 @@ export class FakeExchange {
     const answer = this.#serve(network, state, body, now)
     if (fault === "lost") return "failed"
     return isApplied(fault) ? fault.applied : answer
+  }
+
+  /** The refusal of a nonce that was used, or that lies outside the window the venue takes; `undefined` for one it takes. */
+  #nonceRefusal(seen: readonly number[], nonce: number, now: number): FakeHttpAnswer | undefined {
+    if (seen.includes(nonce)) return refusal("Nonce was already used.")
+    if (nonce <= now - NONCE_PAST_MS || nonce >= now + NONCE_FUTURE_MS) {
+      return refusal("Nonce is too far from the venue's time.")
+    }
+    return undefined
+  }
+
+  /**
+   * A send, a transfer or a withdrawal the user signed as typed data: the digest is made again from the posted action,
+   * the signer recovered and held to the same nonce rules as an L1 action's, and the move applied (see `applyMove`). Its
+   * nonce is taken only when the venue takes the move: a move it refuses leaves the nonce free.
+   */
+  #serveMove(
+    network: HyperliquidNetworkKey,
+    state: FakeNetworkState,
+    action: Record<string, unknown>,
+    nonce: number,
+    signature: z.output<typeof BODY>["signature"],
+    now: number,
+  ): FakeHttpAnswer {
+    const move: PostedMove | undefined = readMove(action)
+    if (move === undefined || move.nonce !== nonce) return UNREADABLE
+    let signer: string
+    try {
+      const digest = typedDigest(userSignedAction(move.action, nonce, network).typed)
+      signer = recoverVenueSigner(digest, signature).toLowerCase()
+    } catch (error) {
+      if (isToolError(error)) return UNREADABLE
+      throw error
+    }
+    if (!state.accounts.knows(signer)) return refusal(`User or API Wallet ${signer} does not exist.`)
+    const seen = this.#seen.get(signer) ?? []
+    const unusable = this.#nonceRefusal(seen, nonce, now)
+    if (unusable) return unusable
+    const outcome = applyMove(state, signer, move, now)
+    if ("refusal" in outcome) return refusal(outcome.refusal)
+    this.#seen.set(signer, [...seen, nonce])
+    if (outcome.withdrawal) this.#withdrawals.push(outcome.withdrawal)
+    return { json: { status: "ok", response: { type: "default" } } }
   }
 
   #takeFault(): FakeExchangeFault | undefined {
@@ -138,6 +193,7 @@ export class FakeExchange {
     const parsed = BODY.safeParse(raw)
     if (!parsed.success) return UNREADABLE
     const { action, nonce, signature, vaultAddress, expiresAfter } = parsed.data
+    if (isMoveAction(action)) return this.#serveMove(network, state, action, nonce, signature, now)
     const cancels = cancelsOf(action)
     if (cancels === "unreadable") return UNREADABLE
     const orders = action.type === "order" ? readOrders(action) : undefined
@@ -156,10 +212,8 @@ export class FakeExchange {
     }
     if (!state.accounts.knows(signer)) return refusal(`User or API Wallet ${signer} does not exist.`)
     const seen = this.#seen.get(signer) ?? []
-    if (seen.includes(nonce)) return refusal("Nonce was already used.")
-    if (nonce <= now - NONCE_PAST_MS || nonce >= now + NONCE_FUTURE_MS) {
-      return refusal("Nonce is too far from the venue's time.")
-    }
+    const unusable = this.#nonceRefusal(seen, nonce, now)
+    if (unusable) return unusable
     if (typeof expiresAfter === "number" && expiresAfter <= now) return refusal("Action expired.")
     if (cancels === "other" && orders === undefined && modifies === undefined && leverage === undefined) {
       return refusal(`The action ${String(action.type)} is not supported by the fake.`)
