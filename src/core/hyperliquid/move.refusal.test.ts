@@ -24,13 +24,13 @@ describe("a withdrawal the gate refuses", () => {
       rig,
       withdrawArgs({ chain: "base" }),
       "invalid_argument",
-      `The chain "base" is not one a withdrawal from Hyperliquid testnet can go to; the chains are ${testnet}.`,
+      `The chain "base" is not one CCTP pairs with Hyperliquid testnet; the chains are ${testnet}.`,
     )
     await expectRefused(
       rig,
       withdrawArgs({ network: "mainnet", chain: "base-sepolia" }),
       "invalid_argument",
-      `The chain "base-sepolia" is not one a withdrawal from Hyperliquid can go to; the chains are ${mainnet}.`,
+      `The chain "base-sepolia" is not one CCTP pairs with Hyperliquid; the chains are ${mainnet}.`,
     )
     await expectRefused(rig, withdrawArgs({ chain: "bnb-testnet" }), "invalid_argument", testnet)
     expect(rig.evm.requests).toEqual([])

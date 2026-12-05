@@ -1,8 +1,17 @@
 import { describe, expect, test } from "bun:test"
 import { isToolError } from "../errors"
 import { parseEvmAddress } from "../evm/address"
-import { CCTP_CHAINS, CCTP_MESSENGER_V2, cctpRoute, cctpRoutes } from "./cctp"
+import {
+  CCTP_CHAINS,
+  CCTP_FAST_FINALITY,
+  CCTP_IRIS_API,
+  CCTP_MESSENGER_V2,
+  CIRCLE_SERVICE_NAME,
+  cctpRoute,
+  cctpRoutes,
+} from "./cctp"
 import { EVM_CHAINS, evmChain } from "./evm"
+import { HYPEREVM } from "./hyperevm"
 
 const MAINNET_KEYS = ["ethereum", "avalanche", "optimism", "arbitrum", "base", "polygon"]
 const TESTNET_KEYS = [
@@ -66,6 +75,22 @@ describe("the CCTP table", () => {
       mainnet: "0x28b5a0e9C621a5BadaA536219b3a228C8168cf5d",
       testnet: "0x8FE6B999Dc680CcFDD5Bf7EB0974218be2542DAA",
     })
+  })
+})
+
+describe("Circle's service", () => {
+  test("has an Iris API for each network, the sandbox's for testnet, and is asked for fast finality", () => {
+    expect(CCTP_IRIS_API).toEqual({
+      mainnet: "https://iris-api.circle.com",
+      testnet: "https://iris-api-sandbox.circle.com",
+    })
+    expect(CIRCLE_SERVICE_NAME).toBe("Circle")
+    expect(CCTP_FAST_FINALITY).toBe(1000)
+  })
+
+  test("HyperEVM's CCTP domain, which the quote is asked for, is 19 on both networks", () => {
+    expect(HYPEREVM.mainnet.cctpDomain).toBe(19)
+    expect(HYPEREVM.testnet.cctpDomain).toBe(19)
   })
 })
 

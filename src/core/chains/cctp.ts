@@ -24,6 +24,21 @@ export const CCTP_MESSENGER_V2: Readonly<Record<HyperliquidNetworkKey, string>> 
   testnet: "0x8FE6B999Dc680CcFDD5Bf7EB0974218be2542DAA",
 }
 
+/**
+ * Circle's Iris API of the networks, which quotes what a transfer costs. It is reached only through the package's HTTP
+ * client as a service named `Circle`, and its address is never shown.
+ */
+export const CCTP_IRIS_API: Readonly<Record<HyperliquidNetworkKey, string>> = {
+  mainnet: "https://iris-api.circle.com",
+  testnet: "https://iris-api-sandbox.circle.com",
+}
+
+/** How a message names Circle's service. */
+export const CIRCLE_SERVICE_NAME = "Circle"
+
+/** The finality a deposit asks for: 1000, which Circle's fast transfer takes (2000 waits for finality). */
+export const CCTP_FAST_FINALITY = 1000
+
 /** The chains of the EVM table that CCTP V2 serves, mainnets first. */
 export const CCTP_CHAINS: readonly CctpChain[] = [
   { key: "ethereum", domain: 0, usdc: "0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48" },
@@ -58,7 +73,7 @@ export function cctpRoute(network: string, key: string): CctpRoute {
   if (found === undefined) {
     throw new ToolError(
       "invalid_argument",
-      `The chain "${key}" is not one a withdrawal from ${hyperliquidNetwork(network).name} can go to; the chains are ${routes.map((route) => route.key).join(", ")}.`,
+      `The chain "${key}" is not one CCTP pairs with ${hyperliquidNetwork(network).name}; the chains are ${routes.map((route) => route.key).join(", ")}.`,
     )
   }
   return found
