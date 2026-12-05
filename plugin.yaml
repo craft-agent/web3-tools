@@ -10,6 +10,7 @@ provides_tools:
   - web3_grant_create
   - web3_grant_read
   - web3_grant_revoke
+  - web3_hyperliquid_read
   - web3_solana_read
   - web3_solana_revoke
   - web3_solana_send

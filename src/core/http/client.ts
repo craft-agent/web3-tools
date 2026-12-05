@@ -1,4 +1,4 @@
-import { ToolError } from "../errors"
+import { ToolError, type JsonValue } from "../errors"
 import { maskDeep } from "../rpc/mask"
 import type { ClientOptions } from "../rpc/client"
 import { keyFrom, providerSecrets } from "../rpc/providers"
@@ -22,6 +22,29 @@ export type GetJsonOptions = {
   readonly query?: Readonly<Record<string, string | undefined>>
   /** Statuses that mean "there is none" and answer `null`, such as a 404 for an unverified contract. */
   readonly absent?: readonly number[]
+}
+
+/** What one `postJson` call adds to the service's address. */
+export type PostJsonOptions = {
+  /** Statuses besides 2xx that are the service's answer: their body is read as a success's. */
+  readonly answers?: readonly number[]
+}
+
+/** One request as `#send` builds it: a `body`, when there is one, is already JSON text. */
+type Call = {
+  readonly method: "GET" | "POST"
+  readonly path: string
+  readonly query?: GetJsonOptions["query"]
+  readonly body?: string
+  readonly answers: readonly number[]
+}
+
+/** What came back, with the transport and the secrets that made the call, for a reader to fail and mask with. */
+type Reply = {
+  readonly text: string
+  readonly status: number
+  readonly transport: Transport
+  readonly secrets: readonly string[]
 }
 
 const TRAILING_SLASHES = /\/+$/
@@ -48,13 +71,42 @@ export class HttpService {
    * A failure throws a `ToolError` naming the service, a cancellation an `AbortError`.
    */
   async getJson(path: string, options: GetJsonOptions = {}): Promise<unknown> {
+    const absent = options.absent ?? []
+    return this.#send({ method: "GET", path, query: options.query, answers: absent }, (reply) => {
+      if (absent.includes(reply.status)) return null
+      const parsed = this.#parse(reply)
+      if (parsed === null)
+        throw reply.transport.error("upstream_error", `${this.#target.name} answered an empty JSON reply.`)
+      return maskDeep(parsed, reply.secrets)
+    })
+  }
+
+  /**
+   * POSTs `body` as JSON to `path` and returns the JSON the service answered, every string masked; `null` when it
+   * answered the JSON `null`, which some services use for a name they do not know. A status in `answers` besides 2xx
+   * has its body read as a success's. A failure throws a `ToolError` naming the service, a cancellation an
+   * `AbortError`.
+   */
+  async postJson(path: string, body: JsonValue, options: PostJsonOptions = {}): Promise<unknown> {
+    const request = { method: "POST", path, body: JSON.stringify(body), answers: options.answers ?? [] } as const
+    return this.#send(request, (reply) => maskDeep(this.#parse(reply), reply.secrets))
+  }
+
+  #parse(reply: Reply): unknown {
+    try {
+      return JSON.parse(reply.text)
+    } catch {
+      throw reply.transport.error("upstream_error", `${this.#target.name} answered something that is not JSON.`)
+    }
+  }
+
+  async #send(call: Call, read: (reply: Reply) => unknown): Promise<unknown> {
     const { name, base, key, headers } = this.#target
     const env = this.#options.env ?? process.env
     const secrets = providerSecrets(env)
     const keyValue = key && keyFrom(env, key.variable)
-    const absent = options.absent ?? []
     const query = new URLSearchParams()
-    for (const [parameter, value] of Object.entries(options.query ?? {})) {
+    for (const [parameter, value] of Object.entries(call.query ?? {})) {
       if (value !== undefined) query.set(parameter, value)
     }
     if (key?.query !== undefined && keyValue !== undefined) query.set(key.query, keyValue)
@@ -70,25 +122,17 @@ export class HttpService {
       this.#options,
     )
     const request = {
-      url: `${base.replace(TRAILING_SLASHES, "")}${path.startsWith("/") ? "" : "/"}${path}${search}`,
-      method: "GET",
+      url: `${base.replace(TRAILING_SLASHES, "")}${call.path.startsWith("/") ? "" : "/"}${call.path}${search}`,
+      method: call.method,
       headers: {
         accept: "application/json",
+        ...(call.body === undefined ? {} : { "content-type": "application/json" }),
         ...headers,
         ...(key?.header !== undefined && keyValue !== undefined ? { [key.header]: keyValue } : {}),
       },
-      answers: absent,
+      ...(call.body === undefined ? {} : { body: call.body }),
+      answers: call.answers,
     } as const
-    return transport.send(request, (text, _headers, status) => {
-      if (absent.includes(status)) return null
-      let parsed: unknown
-      try {
-        parsed = JSON.parse(text)
-      } catch {
-        throw transport.error("upstream_error", `${name} answered something that is not JSON.`)
-      }
-      if (parsed === null) throw transport.error("upstream_error", `${name} answered an empty JSON reply.`)
-      return maskDeep(parsed, secrets)
-    })
+    return transport.send(request, (text, _headers, status) => read({ text, status, transport, secrets }))
   }
 }

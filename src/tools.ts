@@ -2,6 +2,7 @@ import type { ToolSpec } from "./core"
 import { web3EvmRead } from "./core/evm/read"
 import { web3EvmRevoke } from "./core/evm/revoke"
 import { web3EvmSend } from "./core/evm/send"
+import { web3HyperliquidRead } from "./core/hyperliquid/read"
 import { web3SolanaRead } from "./core/solana/read"
 import { web3SolanaRevoke } from "./core/solana/revoke"
 import { web3SolanaSend } from "./core/solana/send"
@@ -15,5 +16,6 @@ export const ALL_TOOLS: ToolSpec[] = [
   web3SolanaRead,
   web3SolanaRevoke,
   web3SolanaSend,
+  web3HyperliquidRead,
   web3WalletRead,
 ]

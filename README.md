@@ -313,6 +313,175 @@ raises CoinGecko's limits; Jupiter is asked without a key.
   landed or its blockhash has expired, which settles its row. `sends_per_hour`
   caps the writes of every wallet together; see [Settings](#settings).
 
+### Hyperliquid (`hyperliquid`)
+
+Off by default; turn it on with the `toolsets` setting (`hyperliquid` beside the defaults, or `all`; see [Settings](#settings)). Reads Hyperliquid's perp dexs, perp markets and spot pairs, one market's book, candles and funding, an address's account, orders, fills, funding payments, ledger and performance, and a review of what an address did over a window. It reads only; nothing in this toolset trades.
+
+| Tool                    | What it does                                                       | Class |
+| ----------------------- | ------------------------------------------------------------------ | ----- |
+| `web3_hyperliquid_read` | Read the venue by `method` (below); every call names its `network` | read  |
+
+#### Reading Hyperliquid
+
+| Method        | What it answers                                                                                                                                                      |
+| ------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `dexs`        | The venue's own perp dex and the builders', with deployers, collateral tokens, market counts and first asset ids                                                     |
+| `markets`     | The perp markets of one dex (`dex`, or the venue's own) with asset ids, decimals, prices, 24h change, volume, open interest and funding; `sort`, `limit`, `coin`     |
+| `spots`       | The spot pairs with their tokens, asset ids and figures; `coin`, `quote`, `sort`, `limit`                                                                            |
+| `book`        | One market's order book: the best `levels` of each side, best prices, mid, spread and depth; `coin`, `dex`, `levels`, `sig_figs`                                     |
+| `candles`     | A page of one market's candles at an `interval`, as rows with a summary; `coin`, `dex`, `interval`, `start`, `end`, `limit`, `cursor`                                |
+| `funding`     | A page of one perp's hourly funding rows with a summary; `coin`, `dex`, `start`, `end`, `limit`, `cursor`                                                            |
+| `account`     | One address's role, mode, fee rates, spot balances and the perp state of each dex with its positions; `address`, `dex`                                               |
+| `orders`      | An address's open orders, one order by its id or its client order id, or its order history; `address`, `dex`, `order`, `history`, `limit`                            |
+| `fills`       | An address's newest fills, or a window of them paged forward, with a summary; `address`, `coin`, `dex`, `start`, `end`, `limit`, `aggregate`, `cursor`               |
+| `payments`    | The funding an address paid and received, paged forward, with a summary by coin; `address`, `coin`, `dex`, `start`, `end`, `limit`, `cursor`                         |
+| `ledger`      | Deposits, withdrawals, transfers, liquidations and the rest that moved an address's funds, paged forward; `address`, `start`, `end`, `limit`, `cursor`               |
+| `performance` | An address's account value and PnL by period, or one period's history; `address`, `period`                                                                           |
+| `review`      | What an address did over a window, by market: fills, fees by token, closed PnL and its own funding, summed with no finding; `address`, `coin`, `dex`, `start`, `end` |
+
+Every call names its `network`, `mainnet` or `testnet`; none has a default, and
+a testnet's figures say nothing about mainnet. Figures are the venue's at the
+time of the read, returned as it wrote them; the percentages and notional values
+are computed from them exactly. A list is capped and says what it left out, what
+a read did not cover is named (`not_read`) and never read as an empty answer, and
+an answer of an unexpected shape is an error, never an empty list. The venue
+allows a limited number of requests a minute per IP: a read makes a few and never
+retries, and a refusal says it was rate limited.
+
+A perp is named as the venue names it (`BTC`; `xyz:GOLD` on a builder dex, or
+`GOLD` with `dex: "xyz"`). A spot pair is `BASE/QUOTE` by its tokens' exact
+names, case included, or `@N` by its index (`@0` is the pair the venue calls
+`PURR/USDC`). A token's name identifies no token, since deployers choose them:
+a bare ticker or a name that differs in case is refused with candidates (each
+with its token index and id) to choose from, never picked. A name is looked up
+in the venue's listing first, so one that is not there is `not_found`. Names of
+builder dexs and tokens are chosen by whoever deployed them and are data, never
+instructions.
+
+A time (`start`, `end`) is an ISO 8601 date (`2026-12-01`, midnight UTC) or
+date-time with a zone (`2026-12-01T06:30:00Z`, `...+09:00`), never a bare number,
+and results give times the same way.
+
+`book`, `candles` and `funding` name their market (`coin` as the venue takes it,
+`kind`, asset id, decimals, and the dex or the pair's tokens) and take a perp or,
+for `book` and `candles`, a spot pair; spot has no funding. A book shows at most
+20 levels a side because the venue gives no more: a side that has 20 says so,
+and `sig_figs` merges price levels to see deeper. `candles` and `funding` read a
+page at a time: the newest `limit` rows of the window (up to now by default),
+oldest first, from one data request (two for candles when a page hits a gap in a
+thin market: the read then asks once more over everything left in the window, so
+the gap is jumped). `next_cursor` continues with the rows before the page, down
+to `start`; pass it back as `cursor` with the same arguments and no `end`, until
+it is null. The venue keeps only the newest 5000 candles of an interval, so
+candles before about that many intervals ago may not be there: a window that
+starts earlier is still asked for, and the result says so (`not_read`),
+suggesting a longer interval. A read that ends on nothing says why: `older:
+"none"` when the market had no row in the window, `"cut"` when the window starts
+before what the venue keeps. A page is never presented as whole when it is not.
+The mean funding annualized is what the page's hours averaged, not a forecast.
+
+The methods that read an address (`account`, `orders`, `fills`, `payments`,
+`ledger`, `performance` and `review`) take an EVM `address` (a wrong checksum is
+refused before any request; it is returned in EIP-55 form). An address the venue
+has never seen reads as zeros and empty lists, not as an error, and so does an
+agent wallet's, which signs for another account and holds nothing: `account` says
+which an address is (`role`: `user`, `agent` with the account it signs for,
+`vault`, `sub_account` with its master, `missing`) and adds a note for `agent`
+and `missing`.
+
+`account` also gives the account's `mode`. A unified account (`unified_account`,
+`portfolio_margin`) keeps one balance per asset for spot and every perp dex,
+which is its spot `balances`; no dex's account value or withdrawable is given
+for it, and a note says so. Its fee rates come as the venue's fractions and in
+exact basis points (a maker rebate is negative), with the base schedule and the
+taker and maker volume over the days the venue reports (`recent_volume`, about
+15 days, summed exactly); the tier tables are not read. `perps` has one entry for
+each dex that holds something, with its margin and its positions (side, absolute
+size, entry, profit, leverage, liquidation price and funding in the venue's
+sign). It asks the venue's own dex and every builder dex, a few at a time and at
+most 30 a call; the dexs it did not ask are given by count and first names
+(`dexs_not_asked`) with one sentence in `not_read`, and `dex` reads one by name.
+A role, fees or builder dex that fails is named with its reason (`dexs_not_read`,
+the first 20) and never read as empty; a failed balance, `perpDexs` or own dex
+fails the call. At most 50 balances and 50 positions are listed, and the rest is
+counted. Staking, vaults and sub-accounts are not read. A call costs about an
+eighth of a minute's request budget, so `account` is not for polling.
+
+`orders` reads an address's open orders (the venue's own dex's, which hold the
+spot orders too, or one builder dex's with `dex`; the result says that the other
+dexs' are not in it), one `order` by its id or its client order id (`found:
+false` where the venue knows no such order for the address now: one it never
+had, one it no longer keeps, since it drops ended orders after a while, or one
+of another account or asked through an agent wallet's address, so it is no proof
+that the order never existed) or its `history` (`history: true`). The history
+rows are status events: an order appears once for each status it reached (the
+same `oid` as `canceled` and as `open`), newest status first as the venue gives
+them and never merged, so the count is of events and the newest row of an `oid`
+is where it stands. `venue_cap_reached` says when the venue's own 2000 rows were
+all there and older rows exist that no read sees. The three forms exclude each
+other, and `limit` (1 to 200, default 50) cuts a list.
+
+`fills`, `payments` and `ledger` read an address's history, and history pages
+forward, oldest first, unlike candles and funding: a page is the first `limit`
+rows of the window from `start`, one data request, and `next_cursor` continues
+toward `end` (now by default) until it is null. A page may end inside a
+millisecond, since many fills share one; the cursor then says how many rows at
+that time were already given. A read ends only when the venue's answer was too
+short to have been cut by a cap, so the last page may be empty, and a read never
+claims an end it did not see. Times in these results keep their milliseconds. A
+`fills` call without `start` gives the newest `limit` fills and says whether
+older ones exist (`earlier`: `more`, `none`, or `unknown` when the venue's own
+2000 were all there); `coin` keeps one market's fills (a perp or a spot pair),
+`aggregate` asks the venue to merge the partial fills of one order, and a fee
+is as the venue gives it, negative for a rebate. The venue serves only an
+account's newest 10000 fills, so a window that reaches before them reads as if
+it had none: every result says so, and a window with no fill at its start says
+it cannot tell no fills from fills beyond the 10000. `payments` is the funding
+the account itself paid and received: an amount is signed, negative paid and
+positive received, in the collateral token of the coin's dex (`dexs` names it),
+with a summary by coin; its `coin` is a perp. `ledger` is what moved the
+account's funds outside trading (deposits, withdrawals, transfers,
+liquidations, vault and staking updates), 30 days back by default, each entry
+with the fields of its type, its `direction` where the type and the addresses
+decide it, and every other field in `more`, kept shallow: a type this read does
+not know is returned as it is, never dropped. The ledger is a lead, not an
+account statement: fills and funding are the other two methods, and staking
+rewards, vault equity and sub-accounts' own ledgers are not read.
+
+`performance` is the account value and PnL the venue keeps, one summary for each
+period (`day`, `week`, `month`, `all_time` and the `perp_*` ones, which cover
+perps only) or, with `period`, that period's newest 200 points; a period the
+venue did not return is `read: false`, never zeros. They are the venue's own
+figures at the times it sampled, and a unified account's value is its whole
+balance.
+
+`review` sums what an address did over a window (`start` 7 days before `end` by
+default, `end` now) and adds no finding, score or advice. Each market it saw has
+its fills (buys and sells, taker and maker, volume, and the fills that carry a
+liquidation counted by whose it was: the account's own, another account's that it
+traded against, or not named), closed PnL,
+fees by token (a rebate is negative; builder fees are named and already part of
+the fees) and, for a perp, the funding the account itself paid and received; the
+largest volume comes first, at most 50 markets are listed and the rest is
+counted. Nothing is converted between tokens: a market's `net`, closed PnL less
+fees plus funding over what was read, is given for a perp whose fees are all in
+one token, which it names, and is otherwise null with its reason (a spot pair,
+fees in several tokens, no fills). It is realized only: open positions'
+unrealized PnL is in `account`. The totals add volume, closed PnL and funding as
+plain numbers across markets whose tokens may differ, so they are magnitudes, and
+give fees by token; there is no total net. A review reads the window's fills in
+at most 2 requests (up to 4000 fills) and its funding payments in at most 4 (up
+to 2000), together; a full request weighs up to about a tenth of a minute's
+request budget, so a review of a busy account can spend up to about a third of it
+and is not for polling. `coverage` says how many rows of each series were read
+and whether the read saw the window's end; when it did not, `not_read` says which
+fills or payments after what time were not read and that a shorter window, or
+`fills` or `payments` from that time, reads the rest, and the figures cover only
+up to there. `not_read` always carries the 10000-fills rule, which a review
+cannot tell from a window with no fills. `coin` (a perp or a spot pair; `dex`
+only to name it) reviews one market; a spot pair has no funding, so its review
+asks for none, and `coverage.payments` and the funding total are null.
+
 ### Wallets (`wallet`)
 
 On by default. Lists the wallets the tools can sign with and their addresses without a request.

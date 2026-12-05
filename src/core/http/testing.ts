@@ -39,7 +39,7 @@ function toRequest(url: string, init: RequestInit): FakeHttpRequest {
   }
 }
 
-function toResponse(answer: Exclude<FakeHttpAnswer, "timeout">): Response {
+export function toResponse(answer: Exclude<FakeHttpAnswer, "timeout">): Response {
   if ("json" in answer) return Response.json(answer.json)
   const { status, body, headers } = answer
   const isText = typeof body === "string"
