@@ -1,4 +1,3 @@
-import type { EvmChain } from "../chains/evm"
 import type { SolanaChain } from "../chains/solana"
 import { ToolError } from "../errors"
 import { Transport, type FetchLike, type TransportOptions } from "../http/transport"
@@ -12,6 +11,7 @@ import {
   solanaEndpoint,
   type Endpoint,
   type Env,
+  type EvmEndpointChain,
   type Provider,
 } from "./providers"
 
@@ -144,7 +144,7 @@ export class JsonRpcClient {
 }
 
 /** A client for an EVM chain, through Alchemy when `ALCHEMY_API_KEY` is set and serves it, else the public endpoint. */
-export function evmClient(chain: EvmChain, options: ClientOptions = {}): JsonRpcClient {
+export function evmClient(chain: EvmEndpointChain, options: ClientOptions = {}): JsonRpcClient {
   return new JsonRpcClient(
     {
       name: chain.name,
