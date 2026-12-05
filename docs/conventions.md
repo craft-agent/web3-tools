@@ -869,6 +869,12 @@ and every entry point checks them the same way.
 - **It signs for the address the prompt showed.** The sender's address is
   derived again from the key when it signs, and a key that no longer opens it
   fails the call as `stale`, signing nothing.
+- **A venue action is signed from its fields, never from a hash.** The signer
+  is given an action as one of the fixed kinds the package builds and packs
+  and hashes it itself, so nothing can have it sign a digest of a caller's
+  making, which could be a transaction's. A signed action shows its hash only,
+  as a signed transaction does, and its signature is taken out for the body of
+  the venue's request alone.
 - **A key that cannot be read is `unauthenticated` and a key file anyone else
   can reach is `forbidden`**; neither message quotes any part of it.
 
@@ -960,6 +966,28 @@ and every entry point checks them the same way.
   and its price comes from recent prioritization fees. The blockhash and the
   compute budget are taken in `execute` and not pinned; the other
   instructions are.
+
+## Hyperliquid writes
+
+- **An action is signed as the venue's own SDK signs it**, byte for byte. The
+  venue specifies its two schemes (L1 actions, and the actions a user signs)
+  only through that SDK, and it reads a signature over other bytes as one from
+  an address with no account, so it answers that the user does not exist and
+  never that the signature is wrong. Vectors made by the SDK's own functions
+  pin every kind of action the package builds. The key the SDK's tests sign
+  with is not kept here: a vector passes when its signature recovers to that
+  key's address over the digest made here.
+- **An action's fields are fixed by its kind**: its keys and their order, which
+  the venue hashes as they come, and what the package never varies (no vault,
+  no sub-account, a trigger that fills at the market, an address in lower
+  case). A number goes on the wire as a decimal string of at most 8 decimals
+  with no trailing zero; one that needs more is refused, never rounded.
+- **An L1 action is signed with an expiry and a user-signed one with none.**
+  An order, a cancel, a modify and a leverage or margin change carry the time
+  after which the venue refuses them; a send, a transfer and a withdrawal take
+  none, by the venue's rule.
+- **An action is known by the hash that was signed**, its EIP-712 digest,
+  which the nonce makes unique for a signer.
 
 ## The ledger
 
