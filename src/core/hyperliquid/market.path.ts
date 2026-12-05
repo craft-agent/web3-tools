@@ -28,7 +28,7 @@ export function marketPath(network: HyperliquidNetworkKey, market: ResolvedMarke
   if (coin.includes(PATH_SEPARATOR) || name?.includes(PATH_SEPARATOR)) {
     throw new ToolError(
       "invalid_argument",
-      `The venue names this market with a "${PATH_SEPARATOR}", which a grant cannot tell from two parts of a path; it cannot be canceled through a grant.`,
+      `The venue names this market with a "${PATH_SEPARATOR}", which a grant cannot tell from two parts of a path, so no tool takes it.`,
     )
   }
   return name === null ? [network, PERP, coin].join(PATH_SEPARATOR) : [network, DEX, name, coin].join(PATH_SEPARATOR)

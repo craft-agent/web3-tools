@@ -1,8 +1,8 @@
-import type { CallDescription, CallFact, CallHeadline, CallText, CallValue, ToolContext } from "../tool"
+import type { CallDescription, CallFact, CallHeadline, CallText, ToolContext } from "../tool"
 import { l1ActionWire } from "./action"
 import { buildCancel, type CancelPlan } from "./cancel.build"
 import type { CancelArgs } from "./cancel.schema"
-import { effectOf } from "./effect"
+import { effectFact, marketFact } from "./venue.facts"
 import type { VenueDeps } from "./venue"
 import { venueEnv } from "./write"
 
@@ -13,23 +13,6 @@ const CLIENT_ID_LABEL = "Client order ids"
 function headlineOf({ keys, network }: CancelPlan): CallHeadline {
   const text = keys.ids.length === 1 ? "Cancel {count} order on {network}" : "Cancel {count} orders on {network}"
   return { text, values: { count: String(keys.ids.length), network: network.name } }
-}
-
-/** What the cancel does to the account's exposure, in the tool's words, from the action that is signed. */
-function effectFact({ action }: CancelPlan): CallFact {
-  return { label: "Effect", value: { text: effectOf(action) } }
-}
-
-/** The market as the venue names it, with its kind and, for a builder dex's perp, the dex: a name a deployer chose is a value, never the tool's words. */
-function marketFact({ market }: CancelPlan): CallFact {
-  if (market.kind === "spot")
-    return { label: "Market", value: { text: "{coin} (spot)", values: { coin: market.coin } } }
-  const { name } = market.dex
-  const value: CallValue =
-    name === null
-      ? { text: "{coin} (perp)", values: { coin: market.coin } }
-      : { text: "{coin} (perp on the dex {dex})", values: { coin: market.coin, dex: name } }
-  return { label: "Market", value }
 }
 
 function ordersFact({ keys }: CancelPlan): CallFact {
@@ -60,7 +43,7 @@ export async function describeCancel(args: CancelArgs, ctx: ToolContext, deps: V
   const plan = await buildCancel(args, venueEnv(args.network, ctx, deps))
   return {
     headline: headlineOf(plan),
-    facts: [effectFact(plan), marketFact(plan), ordersFact(plan)],
+    facts: [effectFact(plan.action), marketFact(plan.market), ordersFact(plan)],
     text: idsText(plan),
     pins: {
       network: plan.network.key,

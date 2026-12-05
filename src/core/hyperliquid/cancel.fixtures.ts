@@ -1,4 +1,4 @@
-import type { CancelRig } from "./cancel.testing"
+import type { FakeVenue } from "./testing"
 import { OWNER } from "./write.fixtures"
 
 /** The index of the spot pair the fixtures add, which its asset id is computed from. */
@@ -13,7 +13,7 @@ const SPOT_ORDER_OID = 3002
  * pair PURR/USDC at index 107 (asset id 10107) with the open orders 3001 on the dex and 3002 on the pair, both
  * of `main`.
  */
-export function addMarkets(rig: CancelRig): void {
+export function addMarkets(rig: { fake: FakeVenue }): void {
   for (const state of [rig.fake.mainnet, rig.fake.testnet]) {
     state
       .addDex({ name: "xyz", markets: ["GOLD"] })

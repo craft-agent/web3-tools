@@ -11,11 +11,23 @@ export const CLOID_PATTERN = /^0x[0-9a-f]{32}$/
 /** What the venue says of one order of a cancel: it was canceled, it came back as an error, or nothing readable came back. */
 export const CANCEL_STATUSES = ["canceled", "error", "unknown"] as const
 
+/** The `network` argument of every Hyperliquid write: the venue's network by its key, never a URL, with no default. */
+export const networkField = z
+  .enum(HYPERLIQUID_NETWORK_KEYS)
+  .describe("The venue's network, by its key; there is no default. A testnet's orders say nothing about mainnet.")
+
+/** The `dex` argument of every Hyperliquid write that names a market. */
+export const dexField = z
+  .string()
+  .min(1)
+  .optional()
+  .describe(
+    "A builder dex's name (`xyz`), exactly as web3_hyperliquid_read method dexs lists it, which makes a bare perp `coin` `<dex>:<COIN>`. Left out, the venue's own dex. Not with a spot pair.",
+  )
+
 /** The arguments of `web3_hyperliquid_cancel`: whose orders, on which market, named by id or by client id. */
 export const cancelInput = z.object({
-  network: z
-    .enum(HYPERLIQUID_NETWORK_KEYS)
-    .describe("The venue's network, by its key; there is no default. A testnet's orders say nothing about mainnet."),
+  network: networkField,
   account: z
     .string()
     .optional()
@@ -28,13 +40,7 @@ export const cancelInput = z.object({
     .describe(
       "The one market the orders are on, named as web3_hyperliquid_read names one: a perp as the venue names it (`BTC`, `xyz:GOLD`, or `GOLD` with `dex`), a spot pair as `BASE/QUOTE` by its tokens' exact names or as `@N` by its index. A name the venue does not list is not found, and a spot pair's name that two pairs share is refused with candidates.",
     ),
-  dex: z
-    .string()
-    .min(1)
-    .optional()
-    .describe(
-      "A builder dex's name (`xyz`), exactly as web3_hyperliquid_read method dexs lists it, which makes a bare perp `coin` `<dex>:<COIN>`. Left out, the venue's own dex. Not with a spot pair.",
-    ),
+  dex: dexField,
   oids: z
     .array(z.number().int().min(1).max(Number.MAX_SAFE_INTEGER))
     .min(1)
