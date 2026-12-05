@@ -29,6 +29,11 @@ export function perpAssetId(dexIndex: number, index: number): number {
   return dexIndex === 0 ? index : BUILDER_ASSET_BASE + dexIndex * ASSET_IDS_PER_DEX + index
 }
 
+/** Whether `asset` is a perp's id (the venue's own dex's, or a builder dex's) and not a spot pair's, which lie between. */
+export function isPerpAsset(asset: number): boolean {
+  return asset < SPOT_ASSET_BASE || asset >= BUILDER_ASSET_BASE
+}
+
 /** The asset id of the spot pair at `pairIndex` in the spot universe: `10000 + pairIndex`. */
 export function spotAssetId(pairIndex: number): number {
   checkIndex(pairIndex, "spot pair index")

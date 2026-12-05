@@ -2,7 +2,7 @@ import { ToolError, type JsonValue } from "../errors"
 import { maskDeep } from "../rpc/mask"
 import type { ClientOptions } from "../rpc/client"
 import { keyFrom, providerSecrets } from "../rpc/providers"
-import { Transport } from "./transport"
+import { isSuccessStatus, Transport } from "./transport"
 
 /** The service a client reaches: how messages name it, where it lives and how it takes a key. */
 export type HttpServiceTarget = {
@@ -30,6 +30,14 @@ export type PostJsonOptions = {
   readonly answers?: readonly number[]
 }
 
+/**
+ * What `postJsonReply` returns for a status the caller asked to see: a 2xx with its body as JSON (every string masked;
+ * `undefined` when the body is not JSON), or any other status with the error that status is.
+ */
+export type JsonReply =
+  | { readonly ok: true; readonly status: number; readonly json: unknown }
+  | { readonly ok: false; readonly status: number; readonly refusal: ToolError }
+
 /** One request as `#send` builds it: a `body`, when there is one, is already JSON text. */
 type Call = {
   readonly method: "GET" | "POST"
@@ -43,6 +51,7 @@ type Call = {
 type Reply = {
   readonly text: string
   readonly status: number
+  readonly headers: Headers
   readonly transport: Transport
   readonly secrets: readonly string[]
 }
@@ -92,6 +101,29 @@ export class HttpService {
     return this.#send(request, (reply) => maskDeep(this.#parse(reply), reply.secrets))
   }
 
+  /**
+   * POSTs `body` as JSON to `path` and returns the status the service answered with, which `postJson` hides: a 2xx
+   * with its body as JSON, or a status in `answers` with the error it is. Any other failure (a status not in
+   * `answers`, a redirect, a time out, a body too large, a network failure) throws a `ToolError` naming the service,
+   * a cancellation an `AbortError`. The body of a status that is not 2xx is never read as JSON.
+   */
+  async postJsonReply(path: string, body: JsonValue, options: PostJsonOptions = {}): Promise<JsonReply> {
+    const request = { method: "POST", path, body: JSON.stringify(body), answers: options.answers ?? [] } as const
+    return this.#send(request, (reply): JsonReply => {
+      const { status } = reply
+      if (isSuccessStatus(status)) return { ok: true, status, json: this.#tryParse(reply) }
+      return { ok: false, status, refusal: reply.transport.statusError(status, reply.headers.get("retry-after")) }
+    })
+  }
+
+  #tryParse(reply: Reply): unknown {
+    try {
+      return maskDeep(JSON.parse(reply.text), reply.secrets)
+    } catch {
+      return undefined
+    }
+  }
+
   #parse(reply: Reply): unknown {
     try {
       return JSON.parse(reply.text)
@@ -100,7 +132,7 @@ export class HttpService {
     }
   }
 
-  async #send(call: Call, read: (reply: Reply) => unknown): Promise<unknown> {
+  async #send<T>(call: Call, read: (reply: Reply) => T): Promise<T> {
     const { name, base, key, headers } = this.#target
     const env = this.#options.env ?? process.env
     const secrets = providerSecrets(env)
@@ -133,6 +165,8 @@ export class HttpService {
       ...(call.body === undefined ? {} : { body: call.body }),
       answers: call.answers,
     } as const
-    return transport.send(request, (text, _headers, status) => read({ text, status, transport, secrets }))
+    return transport.send(request, (text, responseHeaders, status) =>
+      read({ text, status, headers: responseHeaders, transport, secrets }),
+    )
   }
 }

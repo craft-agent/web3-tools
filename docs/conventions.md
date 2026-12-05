@@ -869,6 +869,12 @@ and every entry point checks them the same way.
 - **It signs for the address the prompt showed.** The sender's address is
   derived again from the key when it signs, and a key that no longer opens it
   fails the call as `stale`, signing nothing.
+- **A venue action is signed from its fields, never from a hash.** The signer
+  is given an action as one of the fixed kinds the package builds and packs
+  and hashes it itself, so nothing can have it sign a digest of a caller's
+  making, which could be a transaction's. A signed action shows its hash only,
+  as a signed transaction does, and its signature is taken out for the body of
+  the venue's request alone.
 - **A key that cannot be read is `unauthenticated` and a key file anyone else
   can reach is `forbidden`**; neither message quotes any part of it.
 
@@ -918,7 +924,7 @@ and every entry point checks them the same way.
   write that can only lower exposure (a cancel, a reduce-only order, revoking
   an approval) is a tool of its own and may take a lower class; a harness that
   remembers an approval for a tool would otherwise carry it over to a harmful
-  call. Such a tool still pays a fee and takes `max_fee`.
+  call. Such a tool still takes `max_fee` where it pays a fee.
 - **A write returns what it sent**: the hash or order ids, the outcome and the
   ledger row's id. Nothing after the broadcast turns the reply into an error:
   a failed read while waiting reports `pending`.
@@ -961,6 +967,181 @@ and every entry point checks them the same way.
   compute budget are taken in `execute` and not pinned; the other
   instructions are.
 
+## Hyperliquid writes
+
+- **An action is signed as the venue's own SDK signs it**, byte for byte. The
+  venue specifies its two schemes (L1 actions, and the actions a user signs)
+  only through that SDK, and it reads a signature over other bytes as one from
+  an address with no account, so it answers that the user does not exist and
+  never that the signature is wrong. Vectors made by the SDK's own functions
+  pin every kind of action the package builds. The key the SDK's tests sign
+  with is not kept here: a vector passes when its signature recovers to that
+  key's address over the digest made here.
+- **An action's fields are fixed by its kind**: its keys and their order, which
+  the venue hashes as they come, and what the package never varies (no vault,
+  no sub-account, a trigger that fills at the market, an address in lower
+  case). A number goes on the wire as a decimal string of at most 8 decimals
+  with no trailing zero; one that needs more is refused, never rounded.
+- **An L1 action is signed with an expiry and a user-signed one with none.**
+  An order, a cancel, a modify and a leverage or margin change carry the time
+  after which the venue refuses them; a send, a transfer and a withdrawal take
+  none, by the venue's rule.
+- **An action is known by the hash that was signed**, its EIP-712 digest,
+  which the nonce makes unique for a signer.
+- **An action is posted once.** Under the ledger's lock the action is built
+  again and must be the one approved. Its nonce is the time in milliseconds,
+  or one above the highest the ledger holds for that signer on that network
+  when the clock has not passed it, since the venue takes no nonce twice; an
+  L1 action expires a minute after its nonce. The row is written, then the
+  action is posted, and nothing is posted again whatever comes back.
+- **Only the venue's refusal is a refusal.** A request the venue did not take
+  up (an HTTP 4xx: malformed, or past its limit) and an answer of `err` settle
+  the row `rejected` and fail the call, with the venue's sentence quoted as
+  data. Anything else that is not an answer the tool can read (a 5xx, a
+  timeout, a body of another shape) leaves the row `unknown`, and the call
+  returns `unknown` and never an error: the action may have been taken.
+- **What the venue says of each order is a result, not an error.** An action
+  it takes answers one status per order, and a status can be an error (an
+  order already filled cannot be canceled). The call returns them as they
+  are; the row is `confirmed` when at least one took effect and `rejected`
+  when none did.
+- **An unanswered cancel holds nothing back.** Canceling again is harmless,
+  and a cancel is what a person reaches for when something went wrong.
+- **An order's price and size are on the venue's steps, or it is refused.** A
+  price has at most five significant figures and the market's decimals, a
+  whole number always being valid; a size has the market's decimals. One off
+  its step is refused, naming the valid value on either side, and never
+  rounded: a rounded order is not the one the prompt showed. A size is in the
+  coin's units for the same reason, since a size worked out from an amount of
+  dollars would have to be rounded.
+- **A market order is an IOC limit at the worst price the call carries**, the
+  venue having no market order. The mid is read to check that price, never to
+  compute one: a price more than 5% beyond the mid is refused as a slip, and
+  so is one on the side of the mid where it could not fill.
+- **A TP/SL leg is a reduce-only trigger that fills at the market**, with a
+  worst price a tenth beyond its trigger, on the venue's step nearer the
+  trigger. It is worked out from the trigger the call carries and the market's
+  decimals alone, so it is the same at the prompt and at the run.
+- **What the venue would refuse is refused first**, where the tool can tell:
+  an order worth under 10 of the quote token, a trigger on the side where it
+  would fire at once, a TP/SL leg on a spot order, a delisted market.
+- **An order's effect is `reduce` only when every order of the action is
+  reduce-only on a perp.** Anything else is an `increase`, a spot order
+  included: nothing bounds what a spot order buys by what is held.
+- **Client order ids come from the signer and the nonce**, one for each order
+  of an action, so a ledger row is enough to find its orders at the venue.
+  They are taken in `execute` with the nonce and are not pinned.
+- **An unanswered order holds the signer's next action**, a cancel excepted.
+  The next write looks its client order id up first: found, the row is
+  `confirmed`; not found past its expiry and half a minute more for the
+  clocks to differ, it can no longer be taken and the row is `rejected`; not
+  found before that, the write is refused as `stale`, naming the hash and
+  when to try again, since a second order sent now could fill beside the
+  first. The call that got no answer looks its ids up once itself and reports
+  what it finds. A reduce-only order and a modify hold and are held the same
+  way: a close sent twice closes twice as much.
+- **What can only reduce a position is `web3_hyperliquid_reduce`**: a close
+  (a reduce-only IOC at the worst price the call carries, held to the mid as
+  a market order is), a reduce-only limit order, and a take-profit and
+  stop-loss on the position held. Every order it signs is reduce-only on a
+  perp, which the venue enforces too, so its effect is `reduce` whatever the
+  arguments, and a grant over it delegates reducing and nothing else.
+- **A reduce names its side and its size**, and the position is read to
+  check them, never to choose them: a sell reduces a long and a buy a short,
+  a size above the position is refused, and a take-profit and stop-loss on
+  the position take the position's whole size, so a call that names another
+  is refused with the size held. A position that changed between the prompt
+  and the run makes the call `stale`.
+- **A modify replaces one resting limit order with a new price and size**,
+  both carried by the call. Its side, its time in force and whether it is
+  reduce-only are the order's own, read when the prompt is drawn and pinned
+  with the action, so an order that changed or is no longer open makes the
+  call `stale`. Its effect is the order's: `reduce` for a reduce-only order
+  on a perp, `increase` for any other, a smaller size included, since the
+  new order can fill where the old one could not.
+- **A leverage change names the leverage and the mode**, cross or isolated,
+  and is an `increase` whichever way it goes: the venue sets what it is told
+  whatever the account holds then, so the tool cannot know it lowers
+  anything. One above the market's maximum, and cross on a market that is
+  isolated only, are refused first.
+- **Isolated margin is added or removed by an amount the call carries**, in
+  the dex's collateral token with at most 6 decimals. Adding margin is a
+  `reduce`, since it moves the liquidation price away, and removing it an
+  `increase`. The position is read to check that there is one and that it is
+  isolated, and a market whose margin cannot be removed refuses a removal.
+- **An unanswered margin change holds the next one** until it can no longer
+  be taken, its expiry and the clocks' half minute, since it has no id to
+  look up and twice the margin could move; its row stays `unknown`, which is
+  what is known. An unanswered leverage change holds nothing: setting it
+  again sets the same.
+- **Funds leave or move within an account by `web3_hyperliquid_move`**: a
+  withdrawal to an EVM chain, a send to another Hyperliquid address, or a
+  transfer between the account's own spot and perp balances. Which action a
+  move is depends on the account's mode, read when the prompt is drawn and
+  pinned with the action: a standard account sends USDC with `usdSend` from
+  its perp balance and a token with `spotSend`; a unified or portfolio-margin
+  account, where the venue refuses both, sends with `sendAsset` from its one
+  balance and has nothing to transfer between spot and perp.
+- **The venue's USDC is spot token 0, and any other token is named by its
+  id**, never by its name, which a deployer can reuse.
+- **A withdrawal is a CCTP burn to an EVM chain of the table**, never the
+  bridge the venue deprecated. Circle's forwarding fee comes out of the
+  amount and is read from its deposit wallet on HyperEVM; the signed action
+  carries no ceiling on it, so the call carries `max_fee` in USDC's smallest
+  unit, checked against the fee when the prompt is drawn and again before
+  signing. The venue takes about a cent more for running the burn, outside
+  the action, and a withdrawal that would leave less than that free is
+  refused.
+- **Opening an account at the destination costs 1 USDC**, which the prompt
+  names when the destination has none: a `usdSend` takes it from the amount,
+  the other sends take it beside the amount.
+- **A destination that cannot be meant is refused**: the zero address and
+  the venue's old bridge for any move, and the sender itself for a send. A
+  withdrawal to the wallet's own address on the chain is the usual one.
+- **HyperEVM is a table of its own and no chain a call can name.** It is
+  read for a withdrawal's fee and for what opening an account costs a
+  deposit, it holds the contracts a deposit is forwarded to, and nothing is
+  sent from it.
+- **An unanswered move holds the next move**, and nothing else. A move takes
+  no expiry, so the next one first tries to learn what became of it: past the
+  venue's two days for a nonce, or once the venue has taken a hundred later
+  nonces of the signer, it can no longer be taken and its row is `rejected`;
+  found under its nonce in the account's own ledger at the venue, it is
+  `confirmed`. Only the nonce identifies it there: an entry with the same
+  amount and recipient could be another client's. Otherwise the new move is
+  signed with the old one's nonce, which the venue takes once, so at most
+  one of the two can ever be taken; when the venue takes the new one the old
+  row is `rejected`. A move that is the very one still unanswered would have
+  its hash, and a hash is posted once, so it is refused as `stale` until the
+  earlier one can no longer be taken.
+- **A withdrawal and a send count in `sends_per_hour`**, as what leaves a
+  wallet; a transfer between an account's own balances does not.
+- **A deposit is two transactions on an EVM chain, each a call of
+  `web3_hyperliquid_deposit`**, since a write is one transaction with one
+  prompt and one ledger row. The first approves exactly the amount of the
+  chain's USDC to Circle's messenger: the only allowance any tool sets, to a
+  spender that comes from the table. The second burns it for HyperEVM
+  (`depositForBurnWithHook`), and is refused while the allowance is short,
+  naming the first.
+- **Nothing about where a deposit goes is an argument but the balance.** The
+  mint's recipient and the destination's caller are both Circle's forwarder
+  on HyperEVM, from the table, since a wrong one loses the funds; the hook
+  names the sender's own Hyperliquid account, never another's, and the perp
+  or the spot balance the call chose; the finality asked is the fast one.
+- **Circle's fee on a deposit is capped by a ceiling the call carries**, in
+  USDC's smallest unit, which is the burn's own `maxFee`. It is checked
+  against Circle's quote for the transfer when the prompt is drawn and again
+  before signing, and comes out of the amount. The transaction's gas has its
+  `max_fee` as every EVM write has.
+- **On testnet a deposit is refused for an account that has none on mainnet,
+  and above 1000 USDC**: Circle's testnet forwards to no other and fails
+  without a word. It is the one read a testnet call makes of mainnet.
+- **The tool reports the transaction, not the credit.** The burn landing is
+  what it waits for; the account is credited when Circle forwards it, which
+  the account's ledger at the venue shows.
+- **A venue action pays the venue no fee to be taken**, so it takes no
+  `max_fee` for one. A withdrawal's `max_fee` is the ceiling on Circle's fee.
+
 ## The ledger
 
 - **Every write is a row in the ledger before it is broadcast**
@@ -998,6 +1179,14 @@ and every entry point checks them the same way.
   `failed` rows of the last 60 minutes; a call past it is `rate_limited`. A
   person who wants a loop to stop draining fees sets it; a grant's rate bounds
   the writes that run unattended.
+- **A venue action is a row too**, of the family `hyperliquid` on the network
+  it was posted to, under the hash that was signed and with its nonce. It is
+  `confirmed` when the venue answers that it took the action, `rejected` when
+  the venue refused it or none of its orders took effect, and stays `unknown`
+  when no answer could be read. The row of an order, a cancel or a change of
+  leverage or margin does not count in `sends_per_hour`, which caps what
+  leaves a wallet: none of them moves funds out of the account. A
+  withdrawal's and a send's do.
 
 ## Approval prompts
 
@@ -1016,8 +1205,9 @@ package adds to it.
   as `stale`. A read gives those beforehand.
 - **The facts of this package** are listed here with the tools that use them,
   as each domain ships. Each tool's labels come in this order, and the Japanese
-  words of every label and template are in `src/core/evm/words.ts` for EVM and
-  `src/core/solana/words.ts` for Solana.
+  words of every label and template are in `src/core/evm/words.ts` for EVM,
+  `src/core/solana/words.ts` for Solana and `src/core/hyperliquid/words.ts`
+  for Hyperliquid.
 
   `web3_evm_send`:
   - `Recipient`: the address that receives, whole, in checksum case; the one an
@@ -1069,14 +1259,137 @@ package adds to it.
     every spend.
   - `Max fee`: as above.
 
+  `web3_hyperliquid_cancel`:
+  - `Effect`: `reduce`, computed from the action that is signed and never from
+    the arguments. It is the first fact of every tool that trades.
+  - `Market`: the coin as the venue names it, with `perp`, `perp on the dex
+<name>` or `spot`.
+  - `Orders`: how many. The ids are the prompt's text, one a line, since ten
+    client order ids fit no fact.
+
+  `web3_hyperliquid_order`:
+  - `Effect`: `increase`, computed as above.
+  - `Market`: as above.
+  - `Order`: `market, fills now or not at all`, or `limit` with its time in
+    force: `good till canceled`, `post only` or `fills now or not at all`.
+  - `Price`: `at <price> or better` for a limit order, `at <price> at the
+worst` for a market order: the price the call carries, never the mid.
+  - `Take profit`, `Stop loss`: only when given: the trigger, and the price
+    the leg fills down to (after a buy) or up to (after a sell).
+  - `Size`: the size and the coin.
+  - `Notional`: the size times the price, exact, in the quote token.
+
+  `web3_hyperliquid_reduce`:
+  - `Effect`: `reduce`, computed as above; the tool signs nothing else.
+  - `Market`: as above.
+  - `Order`: `close, fills now or not at all`, `reduce-only limit` with its
+    time in force, or `take profit and stop loss on the position`.
+  - `Side`: `sell, reducing a long` or `buy, reducing a short`.
+  - `Price`, `Take profit`, `Stop loss`, `Size`: as above. No notional: the
+    position's value moves, and what a reduce is worth is not what decides it.
+
+  `web3_hyperliquid_modify`:
+  - `Effect`: the order's: `reduce` for a reduce-only order on a perp, else
+    `increase`.
+  - `Market`: as above.
+  - `Order`: the side, `limit` with its time in force, and `reduce-only` when
+    it is: what the new order keeps from the old one.
+  - `Replaces`: the order id or the client order id the call gave.
+  - `Price`, `Size`, `Notional`: the new order's.
+
+  `web3_hyperliquid_leverage`:
+  - `Effect`: `increase` for a leverage change and for margin removed,
+    `reduce` for margin added.
+  - `Market`: as above.
+  - `Change`: `set leverage to <n>x, cross` or `isolated`; adding an amount
+    of the collateral token to the isolated margin; removing one from it.
+    What is set, never what it was: that is a read's.
+
+  `web3_hyperliquid_move`, a withdrawal:
+  - `Recipient`, `Own wallet`: as a send's on an EVM chain.
+  - `Chain`: the EVM chain the USDC arrives on, by its name.
+  - `Token`: `USDC`.
+  - `From`: `the perp balance` or `the spot balance`, by the account's mode.
+  - `Amount`: the amount that leaves the account.
+  - `Max fee`: the ceiling on Circle's forwarding fee, in USDC, and that it
+    is taken from the amount. Never the fee as read, which moves.
+
+  `web3_hyperliquid_move`, a send:
+  - `Recipient`, `Own wallet`: the destination's account on the venue.
+  - `Token`: `USDC`, or the token's id with the name it declares quoted.
+  - `From`: as above.
+  - `Opens an account`: only when the destination has none: `1 USDC`, and
+    whether it is taken from the amount or beside it.
+  - `Amount`.
+
+  `web3_hyperliquid_move`, a transfer:
+  - `Moves`: `from the spot balance to the perp balance`, or the reverse.
+  - `Amount`.
+
+  `web3_hyperliquid_deposit`, an approval:
+  - `Spender`: Circle's messenger, by its address whole and what it is.
+  - `Token`: the chain's USDC, as an EVM send shows a token.
+  - `Approves`: the amount, and that it is for one deposit.
+  - `Max fee`: as an EVM write's.
+
+  `web3_hyperliquid_deposit`, a deposit:
+  - `Credits`: `this wallet's own Hyperliquid account`, and its perp or its
+    spot balance.
+  - `Account`: that account's address, whole.
+  - `Token`: as above.
+  - `Opens an account`: only when the account does not exist on the network
+    credited and opening it takes a fee out of what arrives: the fee.
+  - `Amount`: what is burned.
+  - `Circle fee`: the ceiling the call carries, taken from the amount. Never
+    Circle's quote, which moves.
+  - `Max fee`: as an EVM write's.
+
 ## Grants
 
 - **Every write tool declares the bounds a grant can limit**, settled with
   its domain: the chain, the token, the recipient, the amount and the fee
   ceiling for a send (in smallest units, since a `max` bound is a whole
-  number), and the markets, an order's notional, reduce-only and the leverage
-  for an order. A person delegates Hyperliquid orders this way, with no
-  mechanism of the package's own.
+  number), and the markets, an order's notional, the leverage and the
+  account's exposure for an order. A person delegates Hyperliquid orders this
+  way, with no mechanism of the package's own; what can only reduce is a tool
+  of its own, so a grant over that tool is the delegation.
+- **A grant names a Hyperliquid market by its path**, from the broadest part
+  to the narrowest: `<network>/perp/<coin>` on the venue's own dex,
+  `<network>/dex/<dex>/<coin>` on a builder's, `<network>/spot/@<index>` for a
+  spot pair. A bound of `mainnet/perp` then covers every perp of the venue's
+  dex and `mainnet/dex/xyz` one builder's. A spot pair goes by its index,
+  never its ticker, which look-alike pairs share; a name that holds the
+  separator is not measured, so no grant covers it.
+- **An order is measured at what it could cost, in whole units of its quote
+  token.** Its `notional` is its size times the higher of its price and the
+  market's (the mark, or the mid where there is none), rounded up: a sell
+  below the market fills at the market, and a bound must hold for the fill.
+  Nothing is converted between tokens, so a bound is a number of the token
+  the market settles in, and a grant that names markets of two tokens bounds
+  each in its own.
+- **`exposure` is read from the venue each time a grant is checked**: the
+  value of the account's positions on the order's dex, plus its resting
+  orders there that are not reduce-only, each at the higher of its limit and
+  trigger price, plus the order as measured above. It counts what other
+  clients opened too, since it is the account that is bounded, not the
+  tool. It is a check at one moment: an order or a fill from elsewhere can
+  land between the read and the venue taking the action, so the bound limits
+  what the tool adds knowingly and is no guarantee. A spot order has no
+  position to count and is measured past any bound, so no grant that sets
+  `exposure` covers it.
+- **`leverage` is the leverage the account has set on the market**, read
+  with the order, since an order runs at whatever is set; a spot order is
+  measured as 1.
+- **A change of leverage or margin is bounded by what it sets.** There
+  `leverage` is the leverage the call sets, not one read from the account,
+  `margin` is the margin it removes in whole units of the collateral token,
+  and `increase` says whether it may add exposure, which every leverage
+  change and every removal does. A grant that sets `increase` to false
+  therefore covers only adding margin; a modify takes the same bound, to
+  cover only modifies of reduce-only orders.
+- **A bound that cannot be measured covers nothing.** When the venue cannot
+  be read, the call has no measure, and every grant that sets a bound refuses
+  it.
 
 ## Text read from chains and the venue
 

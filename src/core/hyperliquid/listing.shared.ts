@@ -18,6 +18,7 @@ export const ANSWER = {
   openOrders: "list of open orders",
   history: "list of historical orders",
   orderStatus: "order status",
+  leverage: "account leverage",
   fills: "list of fills",
   payments: "list of funding payments",
   ledger: "list of ledger updates",

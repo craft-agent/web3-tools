@@ -28,8 +28,8 @@ export function erc20Transfer(to: string, amount: bigint): string {
 }
 
 /**
- * The calldata of ERC-20 `approve(spender, amount)`. The amount stays general
- * here, but a write only ever passes 0, to revoke an allowance: none sets one.
+ * The calldata of ERC-20 `approve(spender, amount)`. A revoke passes 0; the one write that sets an allowance is a
+ * Hyperliquid deposit's approval, of exactly its amount to Circle's messenger from the chain table.
  */
 export function erc20Approve(spender: string, amount: bigint): string {
   return call(SELECTORS.erc20Approve, [addressWord(spender), word(checkUint256(amount, "amount"))])

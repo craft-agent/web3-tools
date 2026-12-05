@@ -29,11 +29,18 @@ describe("the package's toolsets", () => {
     expect(stray).toEqual([])
   })
 
-  test("hyperliquid is a toolset with its read tool, and is off by default", () => {
+  test("hyperliquid is a toolset with its read, cancel, order, reduce, modify, leverage, move and deposit tools, and is off by default", () => {
     expect(PROJECT.toolsets).toContain("hyperliquid")
     expect(PROJECT.defaultToolsets).not.toContain("hyperliquid")
     expect(ALL_TOOLS.filter((spec) => spec.toolset === "hyperliquid").map((spec) => spec.id)).toEqual([
       "web3_hyperliquid_read",
+      "web3_hyperliquid_cancel",
+      "web3_hyperliquid_order",
+      "web3_hyperliquid_reduce",
+      "web3_hyperliquid_modify",
+      "web3_hyperliquid_leverage",
+      "web3_hyperliquid_move",
+      "web3_hyperliquid_deposit",
     ])
   })
 })

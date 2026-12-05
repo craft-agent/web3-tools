@@ -120,6 +120,17 @@ function answerOrderStatus(account: FakeAccount, body: Readonly<Record<string, u
   return isId ? { json: account.orderStatusAnswer(oid as number | string) } : UNREADABLE
 }
 
+/** `activeAssetData`: the leverage on a coin the state holds; a coin that is no string is 422, an unknown one 500 with `null`. */
+function answerActiveAsset(
+  account: FakeAccount,
+  body: Readonly<Record<string, unknown>>,
+  state: FakeNetworkState,
+): FakeHttpAnswer {
+  const { coin } = body
+  if (typeof coin !== "string") return UNREADABLE
+  return coinKind(state, coin) === undefined ? UNKNOWN_NAME : { json: account.activeAssetAnswer(coin) }
+}
+
 /** `aggregateByTime` of a fills request: whether it is on; `null` when it is given and is no boolean. */
 function aggregateFlag(body: Readonly<Record<string, unknown>>): boolean | null {
   const { aggregateByTime } = body
@@ -191,6 +202,7 @@ export const INFO_HANDLERS: Readonly<Record<string, FakeInfoHandler>> = {
   ),
   historicalOrders: accountHandler((account) => ({ json: account.historyAnswer() })),
   orderStatus: accountHandler(answerOrderStatus, ["oid"]),
+  activeAssetData: accountHandler(answerActiveAsset, ["coin"]),
   userFills: accountHandler(answerNewestFills),
   userFillsByTime: accountHandler(answerFillsByTime, ["startTime", "endTime"]),
   userFunding: windowHandler((account, start, end) => account.paymentsAnswer(start, end)),

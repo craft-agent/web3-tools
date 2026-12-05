@@ -43,6 +43,8 @@ export type WriteDriver<Plan extends WritePlan, Open = void> = {
   family: LedgerRow["family"]
   /** The chain's key, as the ledger's rows name it. */
   chain: string
+  /** Whether `sends_per_hour` is checked before the write; `true` unless the driver says `false`. */
+  capped?: boolean
   /**
    * Settles what the network says of the sender's open rows, oldest first, and throws `stale` while it holds one
    * without a result. Anything it returns is handed to `sign`.
@@ -81,7 +83,7 @@ export async function writeUnderLock<Plan extends WritePlan, Open>(
   const result: { sent?: SentTransaction } = {}
   try {
     await withLedger(stateDir, runtime.now, async (ledger) => {
-      checkSendsPerHour(ledger, sendsPerHour(ctx), runtime.now())
+      if (driver.capped !== false) checkSendsPerHour(ledger, sendsPerHour(ctx), runtime.now())
       const open = await driver.resolveOpenRows(ledger, confirmed.sender.address)
       const { plan, check } = await rebuild()
       if (!driver.isSamePlan(confirmed, plan)) {

@@ -1,15 +1,13 @@
 import { bytesToHex } from "@noble/curves/utils.js"
 import { keccak_256 } from "@noble/hashes/sha3.js"
-import { ToolError } from "../errors"
 import { prepareEvmTransaction } from "../evm/transaction"
-import type { EvmTransaction, EvmTransactionRequest } from "../evm/transaction"
+import type { EvmTransactionRequest } from "../evm/transaction"
 import type { ToolRuntime } from "../runtime"
-import { checkKeyFits } from "./accounts"
-import { evmAddress, evmSecretsOf, phraseSeed } from "./derive"
-import { holding } from "./holding"
-import { readWalletKey } from "./source"
+import { checkRecovered, withEvmSecret } from "./sign.secret"
+import type { Sender } from "./sign.secret"
 
 export type { EvmTransactionRequest } from "../evm/transaction"
+export type { Sender } from "./sign.secret"
 
 /** The `util.inspect` hook of Node and Bun. */
 const INSPECT_CUSTOM = Symbol.for("nodejs.util.inspect.custom")
@@ -64,33 +62,6 @@ export function rawTransactionHex(signed: SignedEvmTransaction): string {
   return `0x${bytesToHex(bytesOf(signed))}`
 }
 
-/** The account that signs: wallet `label`, its index in a seed phrase (`null` for a lone key) and the address it must open. */
-export type Sender = { label: string; index: number | null; address: string }
-
-/** The 32-byte secret of account `index` of `phrase`; the seed is zeroed. */
-function phraseSecret(phrase: string, index: number): Uint8Array {
-  const seed = phraseSeed(phrase)
-  try {
-    const [secret] = evmSecretsOf(seed, [index])
-    return secret
-  } finally {
-    seed.fill(0)
-  }
-}
-
-/** Signs `unsigned` with `secret` for `sender`, which `secret` must open. */
-function signWith(secret: Uint8Array, sender: Sender, unsigned: EvmTransaction): SignedEvmTransaction {
-  const address = evmAddress(secret)
-  if (address.toLowerCase() !== sender.address.toLowerCase()) {
-    throw new ToolError("stale", `Wallet "${sender.label}" no longer opens ${sender.address}; nothing was signed.`)
-  }
-  const signed = unsigned.signBy(secret)
-  if (signed.recoverSender().address.toLowerCase() !== address.toLowerCase()) {
-    throw new ToolError("internal_error", `The signature for wallet "${sender.label}" does not recover its address.`)
-  }
-  return new SignedEvmTransaction(signed.toBytes(), address)
-}
-
 /**
  * Signs `request` as `sender`: wallet `label`, account `index` of a seed
  * phrase (0 when `null`) or its lone EVM key. The address is derived again
@@ -115,20 +86,9 @@ export async function signEvmTransaction(
   stateDir: string,
 ): Promise<SignedEvmTransaction> {
   const unsigned = prepareEvmTransaction(request)
-  const { key } = await readWalletKey(sender.label, runtime, stateDir)
-  checkKeyFits(key, sender.label, "evm", sender.index)
-  return holding(key, sender.label, "signing for", ({ phrase, secret }) => {
-    if (phrase !== undefined) {
-      const derived = phraseSecret(phrase, sender.index ?? 0)
-      try {
-        return signWith(derived, sender, unsigned)
-      } finally {
-        derived.fill(0)
-      }
-    }
-    if (secret === undefined) {
-      throw new ToolError("internal_error", `Wallet "${sender.label}" holds no key material.`)
-    }
-    return signWith(secret, sender, unsigned)
+  return withEvmSecret(sender, runtime, stateDir, (secret, address) => {
+    const signed = unsigned.signBy(secret)
+    checkRecovered(sender, signed.recoverSender().address, address)
+    return new SignedEvmTransaction(signed.toBytes(), address)
   })
 }

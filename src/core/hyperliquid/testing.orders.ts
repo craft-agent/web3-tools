@@ -35,7 +35,10 @@ export type FakeOrderInput = {
 }
 
 /** One order as the venue writes it, with the keys a lookup needs. */
-type OrderJson = { oid: number; cloid: string | null; timestamp: number } & Record<string, unknown>
+type OrderJson = { coin: string; oid: number; cloid: string | null; timestamp: number } & Record<string, unknown>
+
+/** What a cancel matches an open order by. */
+export type FakeOpenOrder = Pick<OrderJson, "coin" | "oid" | "cloid">
 
 /** One row of the order history as the venue writes it. */
 type HistoryRow = { order: OrderJson; status: string; statusTimestamp: number }
@@ -69,14 +72,37 @@ export class FakeOrders {
     }
   }
 
-  /** An open order of the dex `dex` names (`null` for the own dex, which also holds the spot orders). */
-  addOpen(input: FakeOrderInput, dex: string | null): void {
-    this.#open.set(dex, [...(this.#open.get(dex) ?? []), this.#json(input)])
+  /** An open order of the dex `dex` names (`null` for the own dex, which also holds the spot orders); its id. */
+  addOpen(input: FakeOrderInput, dex: string | null): number {
+    const order = this.#json(input)
+    this.#open.set(dex, [...(this.#open.get(dex) ?? []), order])
+    return order.oid
   }
 
-  /** An order with a status and the time of that status, which orders the history. */
-  addHistorical(input: FakeOrderInput, status: string, statusTime: number): void {
-    this.#history.push({ order: this.#json(input), status, statusTimestamp: statusTime })
+  /**
+   * Takes the first open order `match` accepts, from whichever dex holds it, and puts it in the history as `canceled`
+   * at `now`; whether there was one.
+   */
+  cancelOpen(match: (order: FakeOpenOrder) => boolean, now: number): boolean {
+    for (const [dex, orders] of this.#open) {
+      const index = orders.findIndex(match)
+      const order = orders[index]
+      if (!order) continue
+      this.#open.set(
+        dex,
+        orders.filter((_, place) => place !== index),
+      )
+      this.#history.push({ order, status: "canceled", statusTimestamp: now })
+      return true
+    }
+    return false
+  }
+
+  /** An order with a status and the time of that status, which orders the history; its id. */
+  addHistorical(input: FakeOrderInput, status: string, statusTime: number): number {
+    const order = this.#json(input)
+    this.#history.push({ order, status, statusTimestamp: statusTime })
+    return order.oid
   }
 
   /** `count` orders with `status`, a second apart, the newest at the fake's clock. */

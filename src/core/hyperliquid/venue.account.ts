@@ -56,8 +56,21 @@ const spotBalanceSchema = z.looseObject({
   entryNtl: decimalAnswer,
 })
 
-/** `spotClearinghouseState`: the spot balances; a special balance may carry no token index. */
-export const spotStateAnswer = z.looseObject({ balances: z.array(spotBalanceSchema) })
+/**
+ * `spotClearinghouseState`: the spot balances; a special balance may carry no token index. An account that keeps one
+ * balance for spot and perp also gets what is available of each token after maintenance, as `[token index, figure]`
+ * pairs; a list that does not read as that is taken for no list, since a move only holds itself to it.
+ */
+export const spotStateAnswer = z.looseObject({
+  balances: z.array(spotBalanceSchema),
+  tokenToAvailableAfterMaintenance: z
+    .array(z.tuple([z.number().int().nonnegative(), decimalAnswer]))
+    .optional()
+    .catch(undefined),
+})
+
+/** The answer of `spotClearinghouseState`. */
+export type SpotStateAnswer = z.output<typeof spotStateAnswer>
 
 /** One balance of `spotClearinghouseState`. */
 export type SpotBalanceAnswer = z.output<typeof spotBalanceSchema>
@@ -102,3 +115,14 @@ export const perpStateAnswer = z.looseObject({
 
 /** The answer of `clearinghouseState`. */
 export type PerpStateAnswer = z.output<typeof perpStateAnswer>
+
+/**
+ * `activeAssetData`: the leverage the account has set on one market, cross or isolated, with or without a position
+ * (the other fields it carries, such as what the account can still trade, are not read).
+ */
+export const activeAssetAnswer = z.looseObject({
+  leverage: z.looseObject({ type: z.enum(["cross", "isolated"]), value: z.number().int().positive() }),
+})
+
+/** The answer of `activeAssetData`. */
+export type ActiveAssetAnswer = z.output<typeof activeAssetAnswer>

@@ -3,11 +3,14 @@ import { abortError } from "../exec"
 import { toResponse, type FakeHttpAnswer } from "../http/testing"
 import type { FetchLike } from "../http/transport"
 import { untilAborted } from "../rpc/testing"
+import { EXCHANGE_PATH, type FakeExchangeAnswer, type FakeExchangeFault } from "./testing.exchange"
 import { INFO_HANDLERS, type FakeInfoHandler } from "./testing.handlers"
 import { FAKE_NOW } from "./testing.market"
 import { FakeNetworkState } from "./testing.state"
 
 export * from "./testing.account"
+export * from "./testing.exchange"
+export * from "./testing.exchange.order"
 export * from "./testing.fees"
 export * from "./testing.figures"
 export * from "./testing.fills"
@@ -36,7 +39,7 @@ export type FakeVenueRequest = {
   method: string
   host: string
   path: string
-  /** The body's `type`; absent when the body had none. */
+  /** The body's `type`, or the action's for a post to `/exchange`; absent when there was none. */
   type: string | undefined
   /** The body parsed as JSON, or the text itself when it is not JSON. */
   body: unknown
@@ -61,13 +64,24 @@ function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value)
 }
 
+/** The `type` of a request body or of an action; absent when it has none. */
+function requestType(value: unknown): string | undefined {
+  return isRecord(value) && typeof value.type === "string" ? value.type : undefined
+}
+
+/** The `action` of an exchange body. */
+function actionOf(body: unknown): unknown {
+  return isRecord(body) ? body.action : undefined
+}
+
 /**
  * A stand-in for both networks of the venue, for tests, behind one `fetch` (`fake.fetch`): each network has its own
  * state (`fake.mainnet`, `fake.testnet`), so a test can show that a read of one never asks the other. It answers a
  * POST to `/info` by `type` from the handler map (`INFO_HANDLERS`) and, like the venue, 400 to a body that is not
  * JSON, 422 to a body with no `type`, an unknown `type` or a missing field, and whatever a handler gives for an
- * unknown name (`UNKNOWN_NAME`, HTTP 500 with `null`); any other path or host is 404 and a GET of `/info` 405. Every
- * request is recorded in `requests`. `now` is its clock.
+ * unknown name (`UNKNOWN_NAME`, HTTP 500 with `null`); a POST to `/exchange` is served by the network's
+ * `FakeExchange`; any other path or host is 404 and a GET of `/info` or `/exchange` 405. Every request is recorded in
+ * `requests`. `now` is its clock.
  */
 export class FakeVenue {
   readonly mainnet = new FakeNetworkState()
@@ -92,15 +106,22 @@ export class FakeVenue {
     return this
   }
 
+  /** Makes the next exchange post on `network`, or each, fail as `fault` says; see {@link FakeExchangeFault}. */
+  injectExchange(network: HyperliquidNetworkKey, fault: FakeExchangeFault, options: { once?: boolean } = {}): this {
+    ;(network === "mainnet" ? this.mainnet : this.testnet).exchange.inject(fault, options)
+    return this
+  }
+
   /** The `fetch` a client is given. */
   readonly fetch: FetchLike = async (url, init) => {
     const parsed = new URL(url)
     const method = (init.method ?? "GET").toUpperCase()
     const network = Object.hasOwn(NETWORK_BY_HOST, parsed.host) ? NETWORK_BY_HOST[parsed.host] : undefined
     const body = parseBody(typeof init.body === "string" ? init.body : undefined)
-    const type = isRecord(body.value) && typeof body.value.type === "string" ? body.value.type : undefined
+    const type = requestType(parsed.pathname === EXCHANGE_PATH ? actionOf(body.value) : body.value)
     this.requests.push({ network, method, host: parsed.host, path: parsed.pathname, type, body: body.value })
     const answer = this.#answer(network, parsed.pathname, method, body, type)
+    if (answer === "failed") throw new TypeError("fetch failed")
     if (answer === "timeout") return untilAborted(new Promise<Response>(() => {}), init.signal)
     if (init.signal?.aborted) throw abortError(init.signal)
     return answer instanceof Response ? answer : toResponse(answer)
@@ -112,10 +133,14 @@ export class FakeVenue {
     method: string,
     body: ReturnType<typeof parseBody>,
     type: string | undefined,
-  ): FakeHttpAnswer | Response {
-    if (network === undefined || path !== INFO_PATH) return text(NOT_FOUND, "Not Found")
+  ): FakeExchangeAnswer | Response {
+    if (network === undefined || (path !== INFO_PATH && path !== EXCHANGE_PATH)) return text(NOT_FOUND, "Not Found")
     if (method !== "POST") return text(METHOD_NOT_ALLOWED, "Method Not Allowed")
     if (!body.ok) return text(BAD_REQUEST, "Failed to parse the JSON body.")
+    if (path === EXCHANGE_PATH) {
+      const state = network === "mainnet" ? this.mainnet : this.testnet
+      return state.exchange.handle(network, state, body.value, this.now)
+    }
     if (!isRecord(body.value) || type === undefined) {
       return text(UNPROCESSABLE, "Failed to deserialize the JSON body into the target type: missing field `type`.")
     }

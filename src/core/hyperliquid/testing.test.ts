@@ -89,7 +89,7 @@ describe("FakeVenue behaves like the venue's failures", () => {
   test("404 for another path or host, and 405 for a GET of /info", async () => {
     const fake = new FakeVenue()
 
-    expect((await post(fake, MAINNET_HOST, { type: "perpDexs" }, "/exchange")).status).toBe(404)
+    expect((await post(fake, MAINNET_HOST, { type: "perpDexs" }, "/explorer")).status).toBe(404)
     expect((await post(fake, "api.example.invalid", { type: "perpDexs" })).status).toBe(404)
     expect((await fake.fetch(`https://${MAINNET_HOST}/info`, { method: "GET" })).status).toBe(405)
     expect((await fake.fetch(`https://${MAINNET_HOST}/other`, { method: "GET" })).status).toBe(404)

@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test"
 import {
   absolute,
+  ceilWhole,
   compareDecimals,
   formatDecimal,
   multiply,
@@ -127,5 +128,16 @@ describe("absolute and compareDecimals", () => {
     expect(compareDecimals(decimal("1.10"), decimal("1.1"))).toBe(0)
     expect(compareDecimals(decimal("0.1"), decimal("0.10000000000000001"))).toBeLessThan(0)
     expect(compareDecimals(decimal("2"), decimal("-3"))).toBeGreaterThan(0)
+  })
+})
+
+describe("ceilWhole", () => {
+  test("rounds up to the next whole number and keeps a whole one", () => {
+    expect(ceilWhole(decimal("9.01"))).toBe(10n)
+    expect(ceilWhole(decimal("9.0000000001"))).toBe(10n)
+    expect(ceilWhole(decimal("9.00"))).toBe(9n)
+    expect(ceilWhole(decimal("0.00000001"))).toBe(1n)
+    expect(ceilWhole(decimal("0"))).toBe(0n)
+    expect(ceilWhole(decimal("123456789012345678.5"))).toBe(123456789012345679n)
   })
 })

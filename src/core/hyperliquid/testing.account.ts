@@ -1,3 +1,5 @@
+import { add, formatExact, type Decimal } from "./decimal"
+import { FakeSpotBalances, type FakeBalanceInput, type TokenList } from "./testing.balances"
 import { baseFees, defaultVolumes, fakeFeesAnswer, type FakeDailyVolume, type FakeFees } from "./testing.fees"
 import { FakeFills, type FakeFillInput, type FakeFillRun } from "./testing.fills"
 import {
@@ -9,20 +11,17 @@ import {
   type FakePaymentRun,
   type FakePeriodSeries,
 } from "./testing.history"
-import { FakeOrders, type FakeOrderInput } from "./testing.orders"
+import { FakeOrders, type FakeOpenOrder, type FakeOrderInput } from "./testing.orders"
 import { dexOfCoin, fakePerpStateAnswer, type FakePerpSummary, type FakePositionInput } from "./testing.perp"
-import type { FakeToken } from "./testing.state"
+import { decimalOf } from "./venue.decimal"
 
-/** A spot balance to add: its total, and what else a test needs; the rest has a default. */
-export type FakeBalanceInput = {
-  total: string
-  hold?: string
-  entryNtl?: string
-  /** The token's index; by default the index of the token the fake lists under the coin's name, none when it lists none. `null` gives no index. */
-  token?: number | null
-}
+export type { FakeBalanceInput } from "./testing.balances"
 
-type TokenList = () => readonly Pick<FakeToken, "name" | "index">[]
+/** The leverage an account has set on a market, as `activeAssetData` gives it. */
+export type FakeLeverage = { type: "cross" | "isolated"; value: number }
+
+/** What a market's leverage is when a test set none and the account holds no position there: cross at the fake's usual maximum. */
+const DEFAULT_LEVERAGE: FakeLeverage = { type: "cross", value: 20 }
 
 /**
  * What the venue knows about one address: its role, how it keeps its balances (`setMode`), its fees, its spot
@@ -32,15 +31,15 @@ type TokenList = () => readonly Pick<FakeToken, "name" | "index">[]
  * or an order whose coin has a dex's prefix (`xyz:GOLD`) belongs to that dex, any other to the venue's own.
  */
 export class FakeAccount {
-  readonly #tokens: TokenList
   readonly #orders = new FakeOrders()
   readonly #fills = new FakeFills()
   readonly #payments = new FakePayments()
   readonly #ledger = new FakeLedger()
   readonly #portfolio = new FakePortfolio()
-  readonly #balances: unknown[] = []
+  readonly #spot: FakeSpotBalances
   readonly #positions = new Map<string | null, [string, FakePositionInput][]>()
   readonly #summaries = new Map<string | null, FakePerpSummary>()
+  readonly #leverage = new Map<string, FakeLeverage>()
   #role: { role: string; data?: Record<string, string> }
   #mode = "default"
   #fees = baseFees()
@@ -48,7 +47,7 @@ export class FakeAccount {
 
   /** `seen` is whether the venue knows the address: one it does not is `missing`, with no volume. */
   constructor(tokens: TokenList, seen: boolean) {
-    this.#tokens = tokens
+    this.#spot = new FakeSpotBalances(tokens)
     this.#role = { role: seen ? "user" : "missing" }
     this.#volumes = defaultVolumes(seen)
   }
@@ -79,13 +78,46 @@ export class FakeAccount {
 
   /** Adds a spot balance. */
   addBalance(coin: string, input: FakeBalanceInput): this {
-    const token = input.token === undefined ? this.#tokens().find((entry) => entry.name === coin)?.index : input.token
-    this.#balances.push({
-      coin,
-      ...(token === undefined || token === null ? {} : { token }),
-      total: input.total,
-      hold: input.hold ?? "0.0",
-      entryNtl: input.entryNtl ?? "0.0",
+    this.#spot.add(coin, input)
+    return this
+  }
+
+  /** What the venue says is available of the token with this index after maintenance, which an account of a mode that keeps one balance has (`tokenToAvailableAfterMaintenance`). */
+  setAvailableAfterMaintenance(token: number, figure: string): this {
+    this.#spot.setCap(token, figure)
+    return this
+  }
+
+  /** The venue's word for the account's mode. */
+  mode(): string {
+    return this.#mode
+  }
+
+  /** What is free of the spot token with this index: its total less its hold. */
+  spotFree(token: number): Decimal {
+    return this.#spot.free(token)
+  }
+
+  /** Moves `delta`, which is signed, of the spot token with this index. */
+  moveSpot(token: number, delta: Decimal): this {
+    this.#spot.move(token, delta)
+    return this
+  }
+
+  /** What the venue's own dex lets the account withdraw: the perp balance a move draws on. */
+  perpFree(): Decimal {
+    return decimalOf(this.#summaries.get(null)?.withdrawable ?? "0.0")
+  }
+
+  /** Moves `delta`, which is signed, of the venue's own dex's USDC: what is withdrawable, the account value and the raw balance each change by it. */
+  movePerp(delta: Decimal): this {
+    const summary = this.#summaries.get(null) ?? {}
+    const shifted = (figure: string | undefined) => formatExact(add(decimalOf(figure ?? "0.0"), delta))
+    this.#summaries.set(null, {
+      ...summary,
+      withdrawable: shifted(summary.withdrawable),
+      accountValue: shifted(summary.accountValue),
+      rawUsd: shifted(summary.rawUsd),
     })
     return this
   }
@@ -94,6 +126,12 @@ export class FakeAccount {
   addPosition(coin: string, input: FakePositionInput): this {
     const dex = dexOfCoin(coin)
     this.#positions.set(dex, [...(this.#positions.get(dex) ?? []), [coin, input]])
+    return this
+  }
+
+  /** Sets the leverage the account has on `coin`, which `activeAssetData` gives whether or not it holds a position there. */
+  setLeverage(coin: string, leverage: FakeLeverage): this {
+    this.#leverage.set(coin, leverage)
     return this
   }
 
@@ -107,6 +145,71 @@ export class FakeAccount {
   addOpenOrder(order: FakeOrderInput): this {
     this.#orders.addOpen(order, dexOfCoin(order.coin))
     return this
+  }
+
+  /** Places an order the way the venue takes one: it rests among the open orders, or ends in the history as `filled` at `now`; its id. */
+  placeOrder(order: FakeOrderInput, status: "open" | "filled", now: number): number {
+    if (status === "open") return this.#orders.addOpen(order, dexOfCoin(order.coin))
+    return this.#orders.addHistorical(order, status, now)
+  }
+
+  #position(coin: string): [string, FakePositionInput] | undefined {
+    return (this.#positions.get(dexOfCoin(coin)) ?? []).find(([name]) => name === coin)
+  }
+
+  /** The signed size of the position in the perp `coin`, negative for a short; `0` when the account holds none. */
+  positionSize(coin: string): string {
+    return this.#position(coin)?.[1].size ?? "0"
+  }
+
+  /**
+   * Sets the leverage on `coin` as an update of it does: `activeAssetData` and the account's position there, if it
+   * holds one, then report it. The position keeps the margin it holds.
+   */
+  applyLeverage(coin: string, leverage: FakeLeverage): this {
+    this.#leverage.set(coin, leverage)
+    const held = this.#position(coin)
+    if (held) held[1] = { ...held[1], leverage: { ...held[1].leverage, ...leverage } }
+    return this
+  }
+
+  /** The margin the account's isolated position in `coin` holds, as the venue writes it; `undefined` when it holds none, or its position is cross. */
+  isolatedMargin(coin: string): string | undefined {
+    const leverage = this.#position(coin)?.[1].leverage
+    return leverage?.type === "isolated" ? (leverage.rawUsd ?? "0.0") : undefined
+  }
+
+  /** Changes the margin of the account's isolated position in `coin` by `delta`, which is signed; a position that is not isolated is left as it is. */
+  moveIsolatedMargin(coin: string, delta: string): this {
+    const held = this.#position(coin)
+    const margin = this.isolatedMargin(coin)
+    if (held?.[1].leverage && margin !== undefined) {
+      const rawUsd = formatExact(add(decimalOf(margin), decimalOf(delta)))
+      held[1] = { ...held[1], leverage: { ...held[1].leverage, rawUsd } }
+    }
+    return this
+  }
+
+  /** Changes the position in the perp `coin` by `delta`, which is signed: a fill that opens one adds it, and one that closes it takes it away. */
+  applyFill(coin: string, delta: string): this {
+    const dex = dexOfCoin(coin)
+    const found = (this.#positions.get(dex) ?? []).find(([name]) => name === coin)
+    if (!found) return this.addPosition(coin, { size: delta })
+    const size = formatExact(add(decimalOf(found[1].size), decimalOf(delta)))
+    if (decimalOf(size).units === 0n) {
+      this.#positions.set(
+        dex,
+        (this.#positions.get(dex) ?? []).filter((entry) => entry !== found),
+      )
+    } else {
+      found[1] = { ...found[1], size }
+    }
+    return this
+  }
+
+  /** Cancels the first open order `match` accepts: it leaves the open orders and enters the history as `canceled` at `now`; whether there was one. */
+  cancelOpenOrder(match: (order: FakeOpenOrder) => boolean, now: number): boolean {
+    return this.#orders.cancelOpen(match, now)
   }
 
   /** Adds an order to the history with its status and the time of it, in milliseconds. */
@@ -211,12 +314,22 @@ export class FakeAccount {
 
   /** The answer to `spotClearinghouseState`. */
   spotAnswer(): unknown {
-    return { balances: this.#balances }
+    return this.#spot.answer()
   }
 
   /** The answer to `clearinghouseState` for the dex `dex` names (`null` for the own dex); zeros when it holds nothing. */
   perpAnswer(dex: string | null, now: number): unknown {
     return fakePerpStateAnswer(this.#positions.get(dex) ?? [], this.#summaries.get(dex) ?? {}, now)
+  }
+
+  /**
+   * The answer to `activeAssetData` for `coin`: the leverage a test set, else the one of the account's position
+   * there, else the default; with fields the read does not use.
+   */
+  activeAssetAnswer(coin: string): unknown {
+    const held = this.#position(coin)?.[1].leverage
+    const leverage = this.#leverage.get(coin) ?? (held && { type: held.type, value: held.value }) ?? DEFAULT_LEVERAGE
+    return { leverage, maxTradeSzs: ["0.0", "0.0"], availableToTrade: ["0.0", "0.0"] }
   }
 
   /** The answer to `frontendOpenOrders` for one dex. */
@@ -250,6 +363,11 @@ export class FakeAccounts {
     const known = this.#known.get(key) ?? new FakeAccount(this.#tokens, true)
     this.#known.set(key, known)
     return known
+  }
+
+  /** Whether a test set up `address` (any case), so the venue knows it. */
+  knows(address: string): boolean {
+    return this.#known.has(address.toLowerCase())
   }
 
   /** What the venue answers for `address`: the account a test set up, else one it has never seen. */

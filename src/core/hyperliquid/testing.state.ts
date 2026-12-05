@@ -1,4 +1,5 @@
 import { FakeAccounts, type FakeAccount } from "./testing.account"
+import { FakeExchange } from "./testing.exchange"
 import {
   FAKE_STALE_COIN,
   perpFigures,
@@ -127,6 +128,8 @@ export class FakeNetworkState {
   readonly market = new FakeMarketData()
   /** The accounts a test set up, by address; an address it did not set up is one the venue has never seen. */
   readonly accounts = new FakeAccounts(() => this.tokens)
+  /** The venue's `/exchange` on this network: the nonces it has taken, and the faults a test injected. */
+  readonly exchange = new FakeExchange()
   #addresses = 0
   readonly #figures = new Map<FakeMarket, Partial<FakeFigures>>()
   readonly #ctxLengthChange = new Map<string | null, number>()
@@ -237,7 +240,9 @@ export class FakeNetworkState {
   metaAndAssetCtxs(dexName: string | null): unknown {
     const dex = this.dexs.find((entry) => entry.name === dexName)
     if (!dex) return undefined
-    const figures = dex.markets.map((market) => perpFigures(market.isDelisted === true, this.#figures.get(market)))
+    const figures = dex.markets.map((market) =>
+      perpFigures(market.isDelisted === true, { ...this.#figures.get(market), ...this.market.pricesOf(market.name) }),
+    )
     const change = this.#ctxLengthChange.get(dexName) ?? 0
     const last = figures.at(-1)
     const sized = change < 0 ? figures.slice(0, change) : [...figures, ...(last ? Array(change).fill(last) : [])]
@@ -282,6 +287,7 @@ export class FakeNetworkState {
    * added, after one entry for a pair that is not listed, so no pair's figures are where its place would put them.
    */
   spotMetaAndAssetCtxs(): unknown {
-    return [this.spotMeta(), [spotFigures(FAKE_STALE_COIN), ...[...this.spotCtxs].reverse()]]
+    const figures = [...this.spotCtxs].reverse().map((ctx) => ({ ...ctx, ...this.market.pricesOf(ctx.coin) }))
+    return [this.spotMeta(), [spotFigures(FAKE_STALE_COIN), ...figures]]
   }
 }

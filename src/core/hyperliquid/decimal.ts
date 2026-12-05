@@ -111,6 +111,12 @@ export function absolute(value: Decimal): Decimal {
   return value.units < 0n ? { units: -value.units, scale: value.scale } : value
 }
 
+/** The smallest whole number that is not below `value`, exact; `value` is not negative. */
+export function ceilWhole(value: Decimal): bigint {
+  const step = pow10(value.scale)
+  return (value.units + step - 1n) / step
+}
+
 /** A negative number when `a` is less than `b`, a positive one when it is more, 0 when they are equal; exact. */
 export function compareDecimals(a: Decimal, b: Decimal): number {
   const aligned = align(a, b)

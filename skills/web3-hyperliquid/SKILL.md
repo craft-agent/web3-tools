@@ -1,6 +1,6 @@
 ---
 name: web3-hyperliquid
-description: "Use when reading Hyperliquid: perp dexs, markets and spot pairs, a coin's asset id and decimals, order books, candles and funding history, an account's balances, positions, fee rates and mode, its orders, fills, funding payments, ledger and performance, and a review of what an account did over a window. Reads only: nothing here trades."
+description: "Use when reading Hyperliquid: perp dexs, markets and spot pairs, a coin's asset id and decimals, order books, candles and funding history, an account's balances, positions, fee rates and mode, its orders, fills, funding payments, ledger and performance, and a review of what an account did over a window."
 metadata:
   toolset: hyperliquid
 ---
@@ -10,6 +10,9 @@ metadata:
 | Tool                    | Does                                                      | Writes |
 | ----------------------- | --------------------------------------------------------- | ------ |
 | `web3_hyperliquid_read` | reads the venue by `method` (below); never signs or sends | no     |
+
+Orders, cancels, leverage, deposits and moves of funds are the
+`web3-hyperliquid-trading` skill's.
 
 The toolset is off by default: it is turned on with the `toolsets` setting
 (`hyperliquid` beside the defaults, or `all`). Without it these tools do not exist.
@@ -42,8 +45,9 @@ The toolset is off by default: it is turned on with the `toolsets` setting
   candidates: choose by the token's `token` index and `token_id`, never by name
   alone. `dexs`, `markets` and `spots` list what exists; a name the venue does
   not list is `not_found`.
-- **Before an order** (a later tool), `markets` and `spots` give the asset id and
-  the size and price decimals. A price takes at most 5 significant figures.
+- **Before an order** (the `web3-hyperliquid-trading` skill), `markets` and `spots`
+  give the asset id and the size and price decimals. A price takes at most 5
+  significant figures.
 - **Times are ISO 8601**, a date (`2026-12-01`, midnight UTC) or a date-time with
   a zone (`2026-12-01T06:30:00Z`), never a bare number. Results give them the same way.
 - **Pages.** `candles` and `funding` page backward: the newest `limit`, then

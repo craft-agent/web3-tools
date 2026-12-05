@@ -23,6 +23,9 @@ const MASKED_KEY_VARIABLES = [
   COINGECKO_KEY_VARIABLE,
 ] as const
 
+/** What a client reaches an EVM chain by: the name its messages use, its public endpoint and its Alchemy network. A chain of the EVM table has these, and so does HyperEVM. */
+export type EvmEndpointChain = Pick<EvmChain, "name" | "rpc" | "alchemy">
+
 /** Who answers a call: a provider the key selects, or the chain table's public endpoint. */
 export type Provider = "alchemy" | "helius" | "public"
 
@@ -56,7 +59,7 @@ export function solanaProvider(_chain: SolanaChain, env: Env = process.env): Pro
 }
 
 /** Where a call to an EVM chain goes: Alchemy with the key as a bearer token when it serves the chain, else the public endpoint. */
-export function evmEndpoint(chain: EvmChain, env: Env = process.env): Endpoint {
+export function evmEndpoint(chain: Pick<EvmEndpointChain, "rpc" | "alchemy">, env: Env = process.env): Endpoint {
   const key = keyFrom(env, ALCHEMY_KEY_VARIABLE)
   if (key !== undefined && chain.alchemy !== undefined) {
     return {
