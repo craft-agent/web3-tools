@@ -1,7 +1,7 @@
 import { z } from "zod"
 import type { FakeHttpAnswer } from "../http/testing"
 import { ASSET_IDS_PER_DEX, BUILDER_ASSET_BASE, SPOT_ASSET_BASE, spotAssetId } from "./assets"
-import { compareDecimals, formatExact, multiply } from "./decimal"
+import { absolute, compareDecimals, formatExact, multiply } from "./decimal"
 import type { FakeAccount } from "./testing.account"
 import type { FakeOrderInput } from "./testing.orders"
 import type { FakeNetworkState } from "./testing.state"
@@ -21,13 +21,16 @@ export const WOULD_CROSS = "Post only order would have immediately matched."
 export const UNKNOWN_ASSET = "Order has invalid asset."
 /** What the fake says of an order of an action in which another was refused: none of the action is placed. */
 export const NOT_PLACED = "Order was not placed because another order of the action was refused."
+/** What the venue says of a reduce-only order that would add to the position or turn it over. */
+export const WOULD_INCREASE = "Reduce only order would increase position."
 
 const MIN_ORDER_VALUE = { units: 10n, scale: 0 }
 const SIGNIFICANT_FIGURES = 5
 const PERP_DECIMALS = 6
 const SPOT_DECIMALS = 8
 
-const wireOrder = z.looseObject({
+/** One order as the venue's wire writes it: its asset, side, price, size, reduce-only flag, client order id and type. */
+export const wireOrder = z.looseObject({
   a: z.number().int(),
   b: z.boolean(),
   p: z.string(),
@@ -45,7 +48,8 @@ const orderAction = z.looseObject({
   grouping: z.enum(["na", "normalTpsl", "positionTpsl"]),
 })
 
-type WireOrder = z.output<typeof wireOrder>
+/** One order as the venue's wire reads it. */
+export type WireOrder = z.output<typeof wireOrder>
 
 /** The orders of an order action as the venue reads them; `undefined` when it cannot. */
 export function readOrders(action: Record<string, unknown>): WireOrder[] | undefined {
@@ -54,9 +58,10 @@ export function readOrders(action: Record<string, unknown>): WireOrder[] | undef
 }
 
 /** What the venue lists for the asset an order names: its coin, its size decimals, its mid and whether it is a spot pair. */
-type Listing = { coin: string; szDecimals: number; maxDecimals: number; mid: string | null; spot: boolean }
+export type Listing = { coin: string; szDecimals: number; maxDecimals: number; mid: string | null; spot: boolean }
 
-function listingOf(state: FakeNetworkState, asset: number): Listing | undefined {
+/** What the venue lists for `asset`: `undefined` for an asset it does not list. */
+export function listingOf(state: FakeNetworkState, asset: number): Listing | undefined {
   if (asset >= SPOT_ASSET_BASE && asset < BUILDER_ASSET_BASE) {
     const pair = state.pairs.find((entry) => spotAssetId(entry.index) === asset)
     const base = state.tokens.find((token) => token.index === pair?.tokens[0])
@@ -91,18 +96,39 @@ function isOnSizeStep(size: string, { szDecimals }: Listing): boolean {
 }
 
 /** Whether a limit price at `price` takes the mid: a buy at or above it, a sell at or below it. */
-function crosses(order: WireOrder, mid: string | null): boolean {
+export function crosses(order: WireOrder, mid: string | null): boolean {
   if (mid === null) return false
   const side = compareDecimals(decimalOf(order.p), decimalOf(mid))
   return order.b ? side >= 0 : side <= 0
 }
 
-function checkOrder(order: WireOrder, listing: Listing): string | undefined {
+/** The venue's refusal of one order on its own, as the sentence of its status: a price off its tick, a size off its step, a value under the minimum. */
+export function checkOrder(order: WireOrder, listing: Listing): string | undefined {
   const price = "trigger" in order.t ? order.t.trigger.triggerPx : order.p
   if (!isOnTick(order.p, listing) || !isOnTick(price, listing)) return PRICE_OFF_TICK
   if (!isOnSizeStep(order.s, listing)) return SIZE_OFF_STEP
   const value = multiply(decimalOf(order.s), decimalOf(order.p))
   return !order.r && compareDecimals(value, MIN_ORDER_VALUE) < 0 ? BELOW_MINIMUM_VALUE : undefined
+}
+
+/**
+ * The venue's refusal of a reduce-only limit order against the position `size` (signed, negative for a short): one
+ * that would add to the position (no position, or its own side) or, when it fills at once, turn it over. A trigger
+ * order is not judged here, and an order that is not reduce-only never is.
+ */
+export function reduceProblem(order: WireOrder, size: string, fillsNow: boolean): string | undefined {
+  if (!order.r || "trigger" in order.t) return undefined
+  const held = decimalOf(size)
+  if (held.units === 0n || order.b === held.units > 0n) return WOULD_INCREASE
+  return fillsNow && compareDecimals(decimalOf(order.s), absolute(held)) > 0 ? WOULD_INCREASE : undefined
+}
+
+/** The venue's refusal of a post-only order that would take the mid, or an immediate-or-cancel order that would not. */
+export function placementProblem(order: WireOrder, mid: string | null): string | undefined {
+  const tif = "limit" in order.t ? order.t.limit.tif : "Ioc"
+  const takes = crosses(order, mid)
+  if (tif === "Alo" && takes) return WOULD_CROSS
+  return tif === "Ioc" && !takes ? NO_MATCH : undefined
 }
 
 function inputOf(order: WireOrder, coin: string, extra: Partial<FakeOrderInput> = {}): FakeOrderInput {
@@ -119,15 +145,18 @@ function inputOf(order: WireOrder, coin: string, extra: Partial<FakeOrderInput> 
   }
 }
 
-/** A trigger leg as an order the account holds: it fires above the trigger for a buy stop or a sell take-profit, else below. */
-function legInput(leg: WireOrder, coin: string): FakeOrderInput {
+/**
+ * A trigger leg as an order the account holds: it fires above the trigger for a buy stop or a sell take-profit, else
+ * below. `positionTpsl` marks a leg that belongs to the position and not to an order.
+ */
+export function legInput(leg: WireOrder, coin: string, positionTpsl = false): FakeOrderInput {
   const trigger = "trigger" in leg.t ? leg.t.trigger : undefined
   if (!trigger) return inputOf(leg, coin)
   const above = leg.b === (trigger.tpsl === "sl")
   const condition = `Price ${above ? "above" : "below"} ${trigger.triggerPx}`
   return inputOf(leg, coin, {
     type: trigger.tpsl === "tp" ? "Take Profit Market" : "Stop Market",
-    trigger: { price: trigger.triggerPx, condition },
+    trigger: { price: trigger.triggerPx, condition, positionTpsl },
   })
 }
 
@@ -136,17 +165,16 @@ function legInput(leg: WireOrder, coin: string): FakeOrderInput {
  * crosses (a post-only one that crosses is refused, an immediate-or-cancel one that does not is refused too), or
  * resting with its trigger legs attached. A perp's position changes by the size filled; a spot balance is not kept.
  */
-function placeMain(
+export function placeMain(
   account: FakeAccount,
   order: WireOrder,
   legs: WireOrder[],
   listing: Listing,
   now: number,
 ): { status: unknown; resting: boolean } | { error: string } {
-  const tif = "limit" in order.t ? order.t.limit.tif : "Ioc"
+  const problem = placementProblem(order, listing.mid)
+  if (problem !== undefined) return { error: problem }
   const takes = crosses(order, listing.mid)
-  if (tif === "Alo" && takes) return { error: WOULD_CROSS }
-  if (tif === "Ioc" && !takes) return { error: NO_MATCH }
   if (!takes) {
     const oid = account.placeOrder(
       inputOf(order, listing.coin, { children: legs.map((leg) => legInput(leg, listing.coin)) }),
@@ -164,8 +192,9 @@ function placeMain(
 
 /**
  * The venue's answer to an order action: one status per order, in order. An order its rules refuse is an `error`
- * status, not a refused action. The legs of `normalTpsl` answer `waitingForFill` while the main order rests and
- * `waitingForTrigger` once it filled, and then rest as trigger orders of their own.
+ * status, not a refused action, and so is a reduce-only order that would add to the position or turn it over. The legs
+ * of `normalTpsl` answer `waitingForFill` while the main order rests and `waitingForTrigger` once it filled, and then
+ * rest as trigger orders of their own.
  */
 export function placeOrders(
   state: FakeNetworkState,
@@ -183,6 +212,8 @@ export function placeOrders(
   if (problems.some((problem) => problem !== undefined)) {
     return answer(problems.map((problem) => ({ error: problem ?? NOT_PLACED })))
   }
+  const grows = reduceProblem(main, account.positionSize(listing.coin), crosses(main, listing.mid))
+  if (grows !== undefined) return answer([{ error: grows }, ...legs.map(() => ({ error: NOT_PLACED }))])
   const placed = placeMain(account, main, legs, listing, now)
   if ("error" in placed) return answer([{ error: placed.error }, ...legs.map(() => ({ error: NOT_PLACED }))])
   if (!placed.resting) for (const leg of legs) account.placeOrder(legInput(leg, listing.coin), "open", now)

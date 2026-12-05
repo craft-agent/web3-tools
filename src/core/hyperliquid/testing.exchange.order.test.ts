@@ -71,6 +71,7 @@ describe("the fake exchange refuses what the venue refuses, as the order's own s
     expect(await post(fake, [limit({ price: "123456", isBuy: false, size: "0.001" })])).toEqual([
       { resting: expect.objectContaining({ oid: expect.any(Number) }) },
     ])
+    fake.testnet.account(OWNER).addPosition("BTC", { size: "-1" })
     expect(await post(fake, [limit({ size: "0.05", reduceOnly: true })])).toEqual([
       { resting: expect.objectContaining({ oid: expect.any(Number) }) },
     ])

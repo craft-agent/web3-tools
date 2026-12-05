@@ -130,11 +130,25 @@ export class FakeAccount {
     return this.#orders.addHistorical(order, status, now)
   }
 
-  /** Changes the position in the perp `coin` by `delta`, which is signed: a fill that opens one adds it. */
+  /** The signed size of the position in the perp `coin`, negative for a short; `0` when the account holds none. */
+  positionSize(coin: string): string {
+    return (this.#positions.get(dexOfCoin(coin)) ?? []).find(([name]) => name === coin)?.[1].size ?? "0"
+  }
+
+  /** Changes the position in the perp `coin` by `delta`, which is signed: a fill that opens one adds it, and one that closes it takes it away. */
   applyFill(coin: string, delta: string): this {
-    const found = (this.#positions.get(dexOfCoin(coin)) ?? []).find(([name]) => name === coin)
+    const dex = dexOfCoin(coin)
+    const found = (this.#positions.get(dex) ?? []).find(([name]) => name === coin)
     if (!found) return this.addPosition(coin, { size: delta })
-    found[1] = { ...found[1], size: formatExact(add(decimalOf(found[1].size), decimalOf(delta))) }
+    const size = formatExact(add(decimalOf(found[1].size), decimalOf(delta)))
+    if (decimalOf(size).units === 0n) {
+      this.#positions.set(
+        dex,
+        (this.#positions.get(dex) ?? []).filter((entry) => entry !== found),
+      )
+    } else {
+      found[1] = { ...found[1], size }
+    }
     return this
   }
 

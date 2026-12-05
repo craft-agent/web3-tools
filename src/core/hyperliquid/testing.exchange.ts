@@ -6,7 +6,9 @@ import type { WireAction } from "./action"
 import { l1ActionHash, l1Digest } from "./action.prepare"
 import { perpAssetId, spotAssetId } from "./assets"
 import { recoverVenueSigner } from "./signature"
+import { modifyOrders, readModifies } from "./testing.exchange.modify"
 import { placeOrders, readOrders } from "./testing.exchange.order"
+import { placePositionTpsl } from "./testing.exchange.reduce"
 import type { FakeOpenOrder } from "./testing.orders"
 import type { FakeNetworkState } from "./testing.state"
 
@@ -95,8 +97,9 @@ function isApplied(fault: FakeExchangeFault | undefined): fault is { applied: Ex
  * The venue's `/exchange` for one network: it rebuilds the digest of the action it is posted, recovers the account
  * that signed it, and treats that address as the account, so a test that passes shows that the bytes posted are the
  * bytes signed. It keeps the nonces it has seen for each account, refuses a nonce seen before or outside its window
- * and an expiry that has passed, applies `cancel` and `cancelByCloid` to the account's open orders and places `order`
- * actions (see `placeOrders`); any other kind of action is refused as not supported. `inject` makes it misbehave, and
+ * and an expiry that has passed, applies `cancel` and `cancelByCloid` to the account's open orders, places `order`
+ * actions (see `placeOrders`, and `placePositionTpsl` for the grouping `positionTpsl`) and replaces an open order for
+ * a `batchModify` (see `modifyOrders`); any other kind of action is refused as not supported. `inject` makes it misbehave, and
  * `nonces` lists what an account used.
  */
 export class FakeExchange {
@@ -138,6 +141,8 @@ export class FakeExchange {
     if (cancels === "unreadable") return UNREADABLE
     const orders = action.type === "order" ? readOrders(action) : undefined
     if (action.type === "order" && orders === undefined) return UNREADABLE
+    const modifies = action.type === "batchModify" ? readModifies(action) : undefined
+    if (action.type === "batchModify" && modifies === undefined) return UNREADABLE
     let signer: string
     try {
       const hash = l1ActionHash(action as WireAction, nonce, vaultAddress ?? null, expiresAfter ?? null)
@@ -153,12 +158,17 @@ export class FakeExchange {
       return refusal("Nonce is too far from the venue's time.")
     }
     if (typeof expiresAfter === "number" && expiresAfter <= now) return refusal("Action expired.")
-    if (cancels === "other" && orders === undefined) {
+    if (cancels === "other" && orders === undefined && modifies === undefined) {
       return refusal(`The action ${String(action.type)} is not supported by the fake.`)
     }
     this.#seen.set(signer, [...seen, nonce])
     const account = state.account(signer)
-    if (orders !== undefined) return placeOrders(state, account, orders, now)
+    if (modifies !== undefined) return modifyOrders(state, account, modifies, now)
+    if (orders !== undefined) {
+      return action.grouping === "positionTpsl"
+        ? placePositionTpsl(state, account, orders, now)
+        : placeOrders(state, account, orders, now)
+    }
     const statuses = (cancels as Cancel[]).map((cancel) => {
       const matches = (order: FakeOpenOrder) =>
         assetIdOf(state, order.coin) === cancel.asset &&
