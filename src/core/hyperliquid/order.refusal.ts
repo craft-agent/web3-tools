@@ -5,6 +5,11 @@ export function refusal(message: string): ToolError {
   return new ToolError("invalid_argument", message)
 }
 
+/** The refusal of a delisted perp `coin` on the network called `networkName`. */
+export function delistedRefusal(coin: string, networkName: string): ToolError {
+  return refusal(`${coin} is delisted on ${networkName}; the venue takes no order on it.`)
+}
+
 /**
  * What a refusal that arrives after the call's own checks passed means: the market moved since. `error` is returned as
  * it is unless it is one of the checks that read the market (`invalid_argument`, or `not_found` for a market the

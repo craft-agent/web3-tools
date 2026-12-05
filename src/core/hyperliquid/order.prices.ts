@@ -8,7 +8,11 @@ import { decimalOf } from "./venue.decimal"
 const BUY_BAND: Decimal = { units: 105n, scale: 2 }
 const SELL_BAND: Decimal = { units: 95n, scale: 2 }
 
-function checkBand({ side, price }: Pick<OrderPlan, "side" | "price">, mid: Decimal): void {
+/**
+ * Refuses a worst price that lies on the side of the mid where it could not fill, or more than 5% beyond it: a buy's
+ * from the mid up to 105% of it, a sell's from 95% of it up to the mid. The message gives the valid range.
+ */
+export function checkBand({ side, price }: Pick<OrderPlan, "side" | "price">, mid: Decimal): void {
   const worst = decimalOf(price)
   const shown = `${side === "buy" ? "A buy's" : "A sell's"} worst price ${price}`
   const far = formatExact(multiply(mid, side === "buy" ? BUY_BAND : SELL_BAND))
