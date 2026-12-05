@@ -1,4 +1,4 @@
-import { formatAmount, parseAmount } from "../amount"
+import { parseAmount } from "../amount"
 import { cctpRoute } from "../chains/cctp"
 import { CCTP_USDC_DECIMALS, readWithdrawalFee } from "../cctp/withdrawal-fee"
 import { add, compareDecimals, type Decimal } from "./decimal"
@@ -8,6 +8,7 @@ import { readPerpFree, readSpotFree, readUnified } from "./move.funds"
 import { shortOf, type MoveBase, type MovePlan } from "./move.plan"
 import { evmAddressOf, refuseDeadEnd, type WithdrawRequest } from "./move.request"
 import { refusal } from "./order.refusal"
+import { formatUsdc, usd } from "./usdc"
 import { decimalOf } from "./venue.decimal"
 
 /**
@@ -15,8 +16,6 @@ import { decimalOf } from "./venue.decimal"
  * withdrawal must leave free beside its amount.
  */
 const BURN_COST: Decimal = { units: 5n, scale: 2 }
-
-const usd = (units: bigint) => `${formatAmount(units, CCTP_USDC_DECIMALS)} ${USDC_NAME}`
 
 /**
  * The withdrawal `request` asks for, from the account's perp balance (a standard account) or its spot balance (a
@@ -40,13 +39,13 @@ export async function buildWithdraw(request: WithdrawRequest, base: MoveBase): P
   }
   if (units <= fee) {
     throw refusal(
-      `The amount ${formatAmount(units, CCTP_USDC_DECIMALS)} USDC is not more than Circle's forwarding fee to ${route.chain.name}, ${usd(fee)}, which comes out of it, so nothing would arrive. Withdraw more.`,
+      `The amount ${formatUsdc(units)} USDC is not more than Circle's forwarding fee to ${route.chain.name}, ${usd(fee)}, which comes out of it, so nothing would arrive. Withdraw more.`,
     )
   }
   const unified = await readUnified(venue, user)
   const source = unified ? "spot" : "perp"
   const free = unified ? (await readSpotFree(venue, user, true))(USDC_TOKEN_INDEX) : await readPerpFree(venue, user)
-  const amount = formatAmount(units, CCTP_USDC_DECIMALS)
+  const amount = formatUsdc(units)
   const needed = add(decimalOf(amount), BURN_COST)
   if (compareDecimals(needed, free) > 0) {
     throw shortOf(
@@ -69,7 +68,7 @@ export async function buildWithdraw(request: WithdrawRequest, base: MoveBase): P
       amount,
       source,
       maxFee: request.maxFee,
-      arrives: formatAmount(units - fee, CCTP_USDC_DECIMALS),
+      arrives: formatUsdc(units - fee),
     },
     action: {
       type: "sendToEvmWithData",
