@@ -12,7 +12,7 @@ import { usd } from "./usdc"
 export type DepositFacts = {
   /** The symbol the USDC declares, when a prompt may show it. */
   symbol: string | null
-  /** What opening the account takes out of what arrives, in USDC's smallest unit; `null` when the account exists, and for an approval. */
+  /** What opening the account takes out of what arrives, in USDC's smallest unit; `null` when the account exists, when opening it costs nothing, and for an approval. */
   opening: bigint | null
 }
 
@@ -38,6 +38,7 @@ function checkAllowance({ kind, amount, sender, route, spender }: DepositPlan, a
  * Reads the account on `network` against the testnet rule and the opening fee. On testnet the account must exist on
  * mainnet too, which is the one read a testnet call makes of it; an account missing on the network credited is opened
  * by the deposit, which takes the fee out of what arrives, so an amount that does not exceed both ceilings is refused.
+ * A fee of nothing, which is what the deposit wallet answers when the venue charges the opening elsewhere, is no fact.
  */
 async function checkAccount(plan: DepositPlan, env: DepositEnv): Promise<bigint | null> {
   const { network, sender, amount, maxCircleFee } = plan
@@ -48,6 +49,7 @@ async function checkAccount(plan: DepositPlan, env: DepositEnv): Promise<bigint 
   }
   if (await readHasAccount(env.venue, sender.address)) return null
   const opening = await readOpeningFee(network.key, env.rpc)
+  if (opening === 0n) return null
   if (amount <= maxCircleFee + opening) {
     throw refusal(
       `${sender.address} has no account on ${network.name} yet, so the deposit opens it, which takes ${usd(opening)} out of what arrives beside Circle's fee of at most ${usd(maxCircleFee)}, and the amount ${usd(amount)} is not more than both, so nothing would arrive. Deposit more.`,

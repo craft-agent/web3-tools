@@ -1338,7 +1338,7 @@ worst` for a market order: the price the call carries, never the mid.
   - `Account`: that account's address, whole.
   - `Token`: as above.
   - `Opens an account`: only when the account does not exist on the network
-    credited: the fee, taken from what arrives.
+    credited and opening it takes a fee out of what arrives: the fee.
   - `Amount`: what is burned.
   - `Circle fee`: the ceiling the call carries, taken from the amount. Never
     Circle's quote, which moves.

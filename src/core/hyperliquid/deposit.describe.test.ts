@@ -82,6 +82,15 @@ describe("what a deposit's prompt shows", () => {
     expect((await shown(rig, depositArgs()))?.facts[3]?.value).toBe("2.5 USDC, taken from what arrives")
   })
 
+  test("an account whose opening costs nothing shows no opening fact", async () => {
+    const rig = makeDepositRig()
+    allow(rig, 10_000_000n)
+    rig.fake.venue.testnet.account(HARDHAT_ADDRESS_0).setRole("missing")
+    rig.fake.evm.openingFee = 0n
+    const labels = (await shown(rig, depositArgs()))?.facts.map((fact) => fact.label)
+    expect(labels).toEqual(["Credits", "Account", "Token", "Amount", "Circle fee", "Max fee"])
+  })
+
   test("the account is the sender's own address in checksum case, whatever the wallet's case", async () => {
     const rig = makeDepositRig()
     allow(rig, 10_000_000n)
