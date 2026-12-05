@@ -59,6 +59,11 @@ const HTTP_RATE_LIMITED = 429
 const OPAQUE_REDIRECT = "opaqueredirect"
 const DIGITS_PATTERN = /^\d+$/
 
+/** Whether `status` is a 2xx: the server took the request and answered. */
+export function isSuccessStatus(status: number): boolean {
+  return status >= HTTP_OK_MIN && status < HTTP_REDIRECT_MIN
+}
+
 function ignore(): void {}
 
 function isRedirect(response: Response): boolean {
@@ -111,6 +116,20 @@ export class Transport {
   }
 
   /**
+   * The error a reply with the failing status `status` is: `rate_limited` for a 429 (with the wait from its
+   * `Retry-After`), `unauthenticated` for a refused key, else `upstream_error` naming the status.
+   */
+  statusError(status: number, retryAfter: string | null): ToolError {
+    const { label, keyVariable, keyInUse } = this.#target
+    if (status === HTTP_RATE_LIMITED) return this.rateLimited(retryAfter)
+    const isRefusedKey = status === HTTP_UNAUTHENTICATED || status === HTTP_FORBIDDEN
+    if (isRefusedKey && keyInUse) {
+      return this.error("unauthenticated", `${label} refused the key in ${keyVariable ?? "its variable"}.`)
+    }
+    return this.error("upstream_error", `${label} answered HTTP ${status}.`)
+  }
+
+  /**
    * Sends `request` and returns what `read` makes of the body, the reply's headers and its status. A failure
    * throws a `ToolError`, whatever `read` throws as one included; a cancellation throws an `AbortError`.
    */
@@ -149,19 +168,13 @@ export class Transport {
 
   async #refuseStatus(response: Response, answers: readonly number[]): Promise<void> {
     const { status } = response
-    const { label, keyVariable, keyInUse } = this.#target
     if (isRedirect(response)) {
       await discard(response)
-      throw this.error("upstream_error", `${label} answered with a redirect, which is not followed.`)
+      throw this.error("upstream_error", `${this.#target.label} answered with a redirect, which is not followed.`)
     }
-    if ((status >= HTTP_OK_MIN && status < HTTP_REDIRECT_MIN) || answers.includes(status)) return
+    if (isSuccessStatus(status) || answers.includes(status)) return
     await discard(response)
-    if (status === HTTP_RATE_LIMITED) throw this.rateLimited(response.headers.get("retry-after"))
-    const isRefusedKey = status === HTTP_UNAUTHENTICATED || status === HTTP_FORBIDDEN
-    if (isRefusedKey && keyInUse) {
-      throw this.error("unauthenticated", `${label} refused the key in ${keyVariable ?? "its variable"}.`)
-    }
-    throw this.error("upstream_error", `${label} answered HTTP ${status}.`)
+    throw this.statusError(status, response.headers.get("retry-after"))
   }
 
   #tooLarge(maxBytes: number): ToolError {
