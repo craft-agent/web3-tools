@@ -1007,6 +1007,38 @@ and every entry point checks them the same way.
   when none did.
 - **An unanswered cancel holds nothing back.** Canceling again is harmless,
   and a cancel is what a person reaches for when something went wrong.
+- **An order's price and size are on the venue's steps, or it is refused.** A
+  price has at most five significant figures and the market's decimals, a
+  whole number always being valid; a size has the market's decimals. One off
+  its step is refused, naming the valid value on either side, and never
+  rounded: a rounded order is not the one the prompt showed. A size is in the
+  coin's units for the same reason, since a size worked out from an amount of
+  dollars would have to be rounded.
+- **A market order is an IOC limit at the worst price the call carries**, the
+  venue having no market order. The mid is read to check that price, never to
+  compute one: a price more than 5% beyond the mid is refused as a slip, and
+  so is one on the side of the mid where it could not fill.
+- **A TP/SL leg is a reduce-only trigger that fills at the market**, with a
+  worst price a tenth beyond its trigger, on the venue's step nearer the
+  trigger. It is worked out from the trigger the call carries and the market's
+  decimals alone, so it is the same at the prompt and at the run.
+- **What the venue would refuse is refused first**, where the tool can tell:
+  an order worth under 10 of the quote token, a trigger on the side where it
+  would fire at once, a TP/SL leg on a spot order, a delisted market.
+- **An order's effect is `reduce` only when every order of the action is
+  reduce-only on a perp.** Anything else is an `increase`, a spot order
+  included: nothing bounds what a spot order buys by what is held.
+- **Client order ids come from the signer and the nonce**, one for each order
+  of an action, so a ledger row is enough to find its orders at the venue.
+  They are taken in `execute` with the nonce and are not pinned.
+- **An unanswered order holds the signer's next action**, a cancel excepted.
+  The next write looks its client order id up first: found, the row is
+  `confirmed`; not found past its expiry and half a minute more for the
+  clocks to differ, it can no longer be taken and the row is `rejected`; not
+  found before that, the write is refused as `stale`, naming the hash and
+  when to try again, since a second order sent now could fill beside the
+  first. The call that got no answer looks its ids up once itself and reports
+  what it finds.
 - **A venue action pays no fee**, so it takes no `max_fee`.
 
 ## The ledger
@@ -1050,8 +1082,9 @@ and every entry point checks them the same way.
   it was posted to, under the hash that was signed and with its nonce. It is
   `confirmed` when the venue answers that it took the action, `rejected` when
   the venue refused it or none of its orders took effect, and stays `unknown`
-  when no answer could be read. A cancel's row does not count in
-  `sends_per_hour`, which caps what leaves a wallet: a cancel moves nothing.
+  when no answer could be read. The row of an order or a cancel does not
+  count in `sends_per_hour`, which caps what leaves a wallet: neither moves
+  funds out of the account.
 
 ## Approval prompts
 
@@ -1131,6 +1164,18 @@ package adds to it.
 <name>` or `spot`.
   - `Orders`: how many. The ids are the prompt's text, one a line, since ten
     client order ids fit no fact.
+
+  `web3_hyperliquid_order`:
+  - `Effect`: `increase`, computed as above.
+  - `Market`: as above.
+  - `Order`: `market, fills now or not at all`, or `limit` with its time in
+    force: `good till canceled`, `post only` or `fills now or not at all`.
+  - `Price`: `at <price> or better` for a limit order, `at <price> at the
+worst` for a market order: the price the call carries, never the mid.
+  - `Take profit`, `Stop loss`: only when given: the trigger, and the price
+    the leg fills down to (after a buy) or up to (after a sell).
+  - `Size`: the size and the coin.
+  - `Notional`: the size times the price, exact, in the quote token.
 
 ## Grants
 
