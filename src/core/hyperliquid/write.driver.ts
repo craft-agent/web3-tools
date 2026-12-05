@@ -3,19 +3,26 @@ import { ToolError } from "../errors"
 import { sameIdentifier } from "../ledger/rows"
 import type { Ledger, LedgerChange, LedgerRow } from "../ledger/store"
 import { signVenueAction, type SignedVenueAction } from "../signer/sign.hyperliquid"
+import { isoTimeMs } from "../time"
 import { settleQuietly, type SignedWrite, type WriteDriver } from "../write/pipeline"
 import { quotedText } from "../write/quote"
 import type { WriteEnv, WritePlan } from "../write/types"
 import { l1ActionWire, type L1Action } from "./action"
 import { noneTookEffect, parseExchangeAnswer, type ExchangeAnswer } from "./exchange.answer"
+import { cloidOf, ORDER_LEDGER_KIND, withCloids, withoutCloids } from "./order.cloid"
+import { lookUpOrder } from "./order.lookup"
 import type { Venue } from "./venue"
 
 /** How long after its nonce an L1 action is taken, in milliseconds: the venue refuses it past `expiresAfter`. */
 export const ACTION_VALIDITY_MS = 60_000
 
+/** How much later than an action's expiry, in milliseconds, an order the venue does not know is taken to be gone for good: the clocks of the venue and of this machine may differ. */
+export const CLOCK_SLACK_MS = 30_000
+
 const NOT_TAKEN_NOTE = "The venue did not take up the request."
 const REFUSED_NOTE = "The venue refused the action."
 const NO_EFFECT_NOTE = "None of the action's orders took effect."
+const GONE_NOTE = "The venue does not know the order and it has expired, so it can no longer be taken."
 
 /** What a venue write signs and records: who signs, what the ledger holds of it, the network and the action. */
 export type VenuePlan = WritePlan & { network: HyperliquidNetworkKey; action: L1Action }
@@ -35,9 +42,12 @@ export type VenueOutcome = (typeof VENUE_OUTCOMES)[number]
  */
 export type Posted = { row: LedgerRow | undefined; outcome: VenueOutcome; answer: ExchangeAnswer | null }
 
-/** The wire of a plan's action as a string, which is what is signed and so what must not change between approval and run. */
+/**
+ * The wire of a plan's action as a string, which is what is signed and so what must not change between approval and
+ * run. The client order ids of an order action come with the nonce, so they are not part of it.
+ */
 function wireOf({ action }: VenuePlan): string {
-  return JSON.stringify(l1ActionWire(action))
+  return JSON.stringify(l1ActionWire(withoutCloids(action)))
 }
 
 /**
@@ -51,6 +61,39 @@ function nonceFloor(ledger: Ledger, chain: string, sender: string): number | und
     if (isOwn && row.nonce !== null) highest = Math.max(highest ?? 0, Number(row.nonce))
   }
   return highest === undefined ? undefined : highest + 1
+}
+
+/**
+ * Settles, oldest first, each open order row of `sender` on `chain` by looking its first client order id up at the
+ * venue: found, the row is `confirmed`; not found after its expiry and the clocks' slack, it can no longer be taken
+ * and the row is `rejected`; not found before that, the write is `stale` and nothing is sent, since a second order sent
+ * now could fill beside the first. A lookup that fails is thrown. Rows of other kinds (a cancel) are left as they are.
+ */
+async function resolveHeldRows(ledger: Ledger, venue: Venue, chain: string, sender: string): Promise<void> {
+  for (const row of ledger.open("hyperliquid", chain, sender)) {
+    if (row.kind !== ORDER_LEDGER_KIND) continue
+    if (row.nonce === null) {
+      throw new ToolError(
+        "internal_error",
+        `The ledger row ${row.id} is an order with no nonce, which its ids come from.`,
+      )
+    }
+    const nonce = Number(row.nonce)
+    if ((await lookUpOrder(venue, row.sender, cloidOf(row.sender, nonce, 0))) !== null) {
+      await ledger.settle(row.id, { outcome: "confirmed" })
+      continue
+    }
+    const retryAfter = nonce + ACTION_VALIDITY_MS + CLOCK_SLACK_MS
+    if (venue.now() <= retryAfter) {
+      const time = isoTimeMs(retryAfter)
+      throw new ToolError(
+        "stale",
+        `An earlier order of this wallet on ${venue.network.name} (hash ${row.hash}) got no answer and the venue does not list it yet, and it can still be taken until it expires. Nothing was posted, since a second order could fill beside it; try again after ${time}.`,
+        { details: { ledger_row: row.id, hash: row.hash, try_again_after: time } },
+      )
+    }
+    await ledger.settle(row.id, { outcome: "rejected", note: GONE_NOTE })
+  }
 }
 
 async function settle(ledger: Ledger, row: LedgerRow, change: LedgerChange, posted: Posted): Promise<void> {
@@ -109,7 +152,8 @@ async function broadcast(
 
 /**
  * Takes the nonce, the time in milliseconds or `floor` when the clock has not passed it, and signs the action with
- * an expiry a minute after it. A call cancelled by now signs nothing.
+ * an expiry a minute after it, each order of an order action with the client order id its place and the nonce give.
+ * A call cancelled by now signs nothing.
  */
 async function signAction(
   env: VenueEnv,
@@ -123,9 +167,15 @@ async function signAction(
   }
   venue.throwIfAborted()
   const nonce = Math.max(venue.now(), floor ?? 0)
+  const { action } = plan
   const signed = await signVenueAction(
     plan.sender,
-    { network: plan.network, nonce, expiresAfter: nonce + ACTION_VALIDITY_MS, action: plan.action },
+    {
+      network: plan.network,
+      nonce,
+      expiresAfter: nonce + ACTION_VALIDITY_MS,
+      action: action.type === "order" ? withCloids(action, plan.sender.address, nonce) : action,
+    },
     runtime,
     stateDir,
   )
@@ -138,18 +188,22 @@ async function signAction(
 }
 
 /**
- * The locked path of an action posted to the venue on `env`'s network. Its `Open` is the nonce floor. Nothing is
- * held back yet and no open row is settled: an `unknown` row stays so, and `resolveOpenRows` is where a later layer
- * reads the sender's open rows (`ledger.open`) to hold an order until the earlier one is answered. The cap of
- * `sends_per_hour` is not checked, since no venue action moves funds. `posted` receives what the post came to.
+ * The locked path of an action posted to the venue on `env`'s network. Its `Open` is the nonce floor. A `held` write
+ * (an order) first settles the sender's open order rows, or is refused while one cannot be told (see
+ * `resolveHeldRows`); one that is not held (a cancel) looks nothing up and settles nothing, so an `unknown` row stays
+ * so. The cap of `sends_per_hour` is not checked, since no venue action moves funds. `posted` receives what the post
+ * came to.
  */
-export function venueDriver(env: VenueEnv, posted: Posted): WriteDriver<VenuePlan, number | undefined> {
+export function venueDriver(env: VenueEnv, posted: Posted, held: boolean): WriteDriver<VenuePlan, number | undefined> {
   const chain = env.venue.network.key
   return {
     family: "hyperliquid",
     chain,
     capped: false,
-    resolveOpenRows: async (ledger, sender) => nonceFloor(ledger, chain, sender),
+    resolveOpenRows: async (ledger, sender) => {
+      if (held) await resolveHeldRows(ledger, env.venue, chain, sender)
+      return nonceFloor(ledger, chain, sender)
+    },
     isSamePlan: (confirmed, rebuilt) =>
       confirmed.network === rebuilt.network &&
       sameIdentifier("hyperliquid", confirmed.sender.address, rebuilt.sender.address) &&

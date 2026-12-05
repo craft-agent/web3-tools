@@ -44,11 +44,17 @@ export function defineHyperliquidCancel(deps: VenueDeps = {}): ToolSpec<typeof c
     async execute(args, ctx) {
       const env = venueEnv(args.network, ctx, deps)
       const plan = await buildCancel(args, env)
-      const result = await runVenueWrite(cancel, ctx, env, {
-        prompt: `Cancel ${plan.keys.ids.length} ${plan.keys.ids.length === 1 ? "order" : "orders"} on ${plan.market.coin} on ${plan.network.name} for ${plan.sender.address}`,
-        confirmed: lockedCancel(plan),
-        rebuild: rebuildCancel(args, env),
-      })
+      const result = await runVenueWrite(
+        cancel,
+        ctx,
+        env,
+        {
+          prompt: `Cancel ${plan.keys.ids.length} ${plan.keys.ids.length === 1 ? "order" : "orders"} on ${plan.market.coin} on ${plan.network.name} for ${plan.sender.address}`,
+          confirmed: lockedCancel(plan),
+          rebuild: rebuildCancel(args, env),
+        },
+        false,
+      )
       return {
         network: plan.network.key,
         account: plan.sender.address,
