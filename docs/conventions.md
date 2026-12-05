@@ -1038,7 +1038,27 @@ and every entry point checks them the same way.
   found before that, the write is refused as `stale`, naming the hash and
   when to try again, since a second order sent now could fill beside the
   first. The call that got no answer looks its ids up once itself and reports
-  what it finds.
+  what it finds. A reduce-only order and a modify hold and are held the same
+  way: a close sent twice closes twice as much.
+- **What can only reduce a position is `web3_hyperliquid_reduce`**: a close
+  (a reduce-only IOC at the worst price the call carries, held to the mid as
+  a market order is), a reduce-only limit order, and a take-profit and
+  stop-loss on the position held. Every order it signs is reduce-only on a
+  perp, which the venue enforces too, so its effect is `reduce` whatever the
+  arguments, and a grant over it delegates reducing and nothing else.
+- **A reduce names its side and its size**, and the position is read to
+  check them, never to choose them: a sell reduces a long and a buy a short,
+  a size above the position is refused, and a take-profit and stop-loss on
+  the position take the position's whole size, so a call that names another
+  is refused with the size held. A position that changed between the prompt
+  and the run makes the call `stale`.
+- **A modify replaces one resting limit order with a new price and size**,
+  both carried by the call. Its side, its time in force and whether it is
+  reduce-only are the order's own, read when the prompt is drawn and pinned
+  with the action, so an order that changed or is no longer open makes the
+  call `stale`. Its effect is the order's: `reduce` for a reduce-only order
+  on a perp, `increase` for any other, a smaller size included, since the
+  new order can fill where the old one could not.
 - **A venue action pays no fee**, so it takes no `max_fee`.
 
 ## The ledger
@@ -1176,6 +1196,24 @@ worst` for a market order: the price the call carries, never the mid.
     the leg fills down to (after a buy) or up to (after a sell).
   - `Size`: the size and the coin.
   - `Notional`: the size times the price, exact, in the quote token.
+
+  `web3_hyperliquid_reduce`:
+  - `Effect`: `reduce`, computed as above; the tool signs nothing else.
+  - `Market`: as above.
+  - `Order`: `close, fills now or not at all`, `reduce-only limit` with its
+    time in force, or `take profit and stop loss on the position`.
+  - `Side`: `sell, reducing a long` or `buy, reducing a short`.
+  - `Price`, `Take profit`, `Stop loss`, `Size`: as above. No notional: the
+    position's value moves, and what a reduce is worth is not what decides it.
+
+  `web3_hyperliquid_modify`:
+  - `Effect`: the order's: `reduce` for a reduce-only order on a perp, else
+    `increase`.
+  - `Market`: as above.
+  - `Order`: the side, `limit` with its time in force, and `reduce-only` when
+    it is: what the new order keeps from the old one.
+  - `Replaces`: the order id or the client order id the call gave.
+  - `Price`, `Size`, `Notional`: the new order's.
 
 ## Grants
 
