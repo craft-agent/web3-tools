@@ -51,34 +51,25 @@ and what each harness needs to know after installing.
 
 Each toolset comes with a skill that tells an agent how to use its tools;
 Hyperliquid comes with two, `web3-hyperliquid` for reading and
-`web3-hyperliquid-trading` for its writes, both linked to its toolset;
-[`docs/settings.md`](docs/settings.md#skills-and-toolsets) says which skills
-each harness registers.
+`web3-hyperliquid-trading` for its writes, both linked to its toolset.
 
-### Wallets (`wallet`)
+| Toolset       | Covers                                                                          |
+| ------------- | ------------------------------------------------------------------------------- |
+| `evm`         | reading EVM chains, sending coins, tokens and NFTs, revoking approvals          |
+| `solana`      | reading Solana clusters, sending SOL, tokens and NFTs, revoking delegates       |
+| `hyperliquid` | reading Hyperliquid, trading on it, moving and depositing funds; off by default |
+| `wallet`      | listing the wallets the tools can sign with and their addresses                 |
+| `grants`      | delegating bounded writes for jobs where no person can answer; off by default   |
 
-On by default. Lists the wallets the tools can sign with and their addresses without a request.
-
-| Tool               | What it does                                             | Class |
-| ------------------ | -------------------------------------------------------- | ----- |
-| `web3_wallet_read` | `list`: wallets and first addresses; `accounts`: a range | read  |
-
-### Grants (`grants`)
-
-Off by default. Delegates bounded writes for jobs where no person can answer;
-see [Writes no one is there to approve](docs/permissions.md#writes-no-one-is-there-to-approve).
-
-| Tool                | What it does                                             | Class          |
-| ------------------- | -------------------------------------------------------- | -------------- |
-| `web3_grant_create` | ask a person to delegate one tool's writes within limits | administrative |
-| `web3_grant_read`   | list grants and their use, or read the usage log         | read           |
-| `web3_grant_revoke` | remove a grant so no more calls run under it             | overwrite      |
+[`docs/tools.md`](docs/tools.md) lists every tool with what it does and its
+write class.
 
 ## Documentation
 
 | Document                           | What it covers                                                                |
 | ---------------------------------- | ----------------------------------------------------------------------------- |
 | [Install](docs/install.md)         | every harness's install steps and what to know after installing               |
+| [Tools](docs/tools.md)             | every tool, by toolset, with what it does and its write class                 |
 | [Settings](docs/settings.md)       | the settings, their flags and variables, and where each harness reads them    |
 | [Permissions](docs/permissions.md) | which calls each harness asks about, and grants for writes no one can approve |
 | [Development](docs/development.md) | adding a tool, declaring its options, and the repository's layout             |

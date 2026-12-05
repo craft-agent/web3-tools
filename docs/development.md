@@ -26,10 +26,11 @@ proposed.
 4. Add or update the toolset's skill, `skills/<prefix>-<toolset>/SKILL.md`,
    whose frontmatter names the toolset under `metadata`.
 5. Run `pnpm run build && pnpm run manifests` to list the tool in
-   `plugin.yaml` and its variables in Codex's manifest, then describe it under
-   [Tools and skills](../README.md#tools-and-skills) in the README.
+   `plugin.yaml` and its variables in Codex's manifest, then describe it in
+   [`tools.md`](tools.md), and a new toolset in the README's
+   [Tools and skills](../README.md#tools-and-skills) list too.
 
-[`docs/conventions.md`](conventions.md) has the rules each step follows.
+[`conventions.md`](conventions.md) has the rules each step follows.
 
 A package declares each option as `text`, `boolean`, `number`, `list`, `path`
 or `paths`, or as an object with `type` and optional bounds. For example, in

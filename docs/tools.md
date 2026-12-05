@@ -318,3 +318,22 @@ While no one can be asked, a write runs only under a grant that covers it (see [
 - **If the venue cannot be read**, a grant that sets a bound refuses the call. For a move the call has no measure when the venue or HyperEVM cannot be read, and for a deposit when Circle, HyperEVM, the venue or the chain cannot be read, and the call fails.
 - **A grant that sets no bound covers every call on its targets**, whatever its size, so set them. A grant's targets are `from:<address>` with `spender:<messenger>` for an approval and `to:hyperliquid/<network>/<address>` for a deposit.
 - **What can only reduce exposure is delegated by a grant over a tool that can only reduce it**: the cancel, and `web3_hyperliquid_reduce`, whose orders are all reduce-only on a perp.
+
+## Wallets (`wallet`)
+
+On by default. Lists the wallets the tools can sign with and their addresses without a request.
+
+| Tool               | What it does                                             | Class |
+| ------------------ | -------------------------------------------------------- | ----- |
+| `web3_wallet_read` | `list`: wallets and first addresses; `accounts`: a range | read  |
+
+## Grants (`grants`)
+
+Off by default. Delegates bounded writes for jobs where no person can answer;
+see [Writes no one is there to approve](permissions.md#writes-no-one-is-there-to-approve).
+
+| Tool                | What it does                                             | Class          |
+| ------------------- | -------------------------------------------------------- | -------------- |
+| `web3_grant_create` | ask a person to delegate one tool's writes within limits | administrative |
+| `web3_grant_read`   | list grants and their use, or read the usage log         | read           |
+| `web3_grant_revoke` | remove a grant so no more calls run under it             | overwrite      |
