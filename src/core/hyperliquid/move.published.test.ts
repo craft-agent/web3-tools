@@ -104,9 +104,9 @@ describe("what web3_hyperliquid_move publishes", () => {
   })
 
   test("a description holds no value that moves with the market: no balance, fee or price as read", () => {
-    const fixed = ["about 0.05 USDC", "costs 1 USDC"]
+    const fixed = ["0.05 USDC more", "costs 1 USDC"]
     const description = fixed.reduce((text, rule) => text.replaceAll(rule, ""), web3HyperliquidMove.description)
-    expect(web3HyperliquidMove.description).toContain("the venue takes for running the burn")
+    expect(web3HyperliquidMove.description).toContain("takes about a cent for running the burn")
     expect(description).not.toMatch(/\$\d|\d+(\.\d+)? (USDC|USDH)/)
     expect(description).not.toMatch(/\b\d+\.\d+\b/)
   })
