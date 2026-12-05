@@ -924,7 +924,7 @@ and every entry point checks them the same way.
   write that can only lower exposure (a cancel, a reduce-only order, revoking
   an approval) is a tool of its own and may take a lower class; a harness that
   remembers an approval for a tool would otherwise carry it over to a harmful
-  call. Such a tool still pays a fee and takes `max_fee`.
+  call. Such a tool still takes `max_fee` where it pays a fee.
 - **A write returns what it sent**: the hash or order ids, the outcome and the
   ledger row's id. Nothing after the broadcast turns the reply into an error:
   a failed read while waiting reports `pending`.
@@ -988,6 +988,26 @@ and every entry point checks them the same way.
   none, by the venue's rule.
 - **An action is known by the hash that was signed**, its EIP-712 digest,
   which the nonce makes unique for a signer.
+- **An action is posted once.** Under the ledger's lock the action is built
+  again and must be the one approved. Its nonce is the time in milliseconds,
+  or one above the highest the ledger holds for that signer on that network
+  when the clock has not passed it, since the venue takes no nonce twice; an
+  L1 action expires a minute after its nonce. The row is written, then the
+  action is posted, and nothing is posted again whatever comes back.
+- **Only the venue's refusal is a refusal.** A request the venue did not take
+  up (an HTTP 4xx: malformed, or past its limit) and an answer of `err` settle
+  the row `rejected` and fail the call, with the venue's sentence quoted as
+  data. Anything else that is not an answer the tool can read (a 5xx, a
+  timeout, a body of another shape) leaves the row `unknown`, and the call
+  returns `unknown` and never an error: the action may have been taken.
+- **What the venue says of each order is a result, not an error.** An action
+  it takes answers one status per order, and a status can be an error (an
+  order already filled cannot be canceled). The call returns them as they
+  are; the row is `confirmed` when at least one took effect and `rejected`
+  when none did.
+- **An unanswered cancel holds nothing back.** Canceling again is harmless,
+  and a cancel is what a person reaches for when something went wrong.
+- **A venue action pays no fee**, so it takes no `max_fee`.
 
 ## The ledger
 
@@ -1026,6 +1046,12 @@ and every entry point checks them the same way.
   `failed` rows of the last 60 minutes; a call past it is `rate_limited`. A
   person who wants a loop to stop draining fees sets it; a grant's rate bounds
   the writes that run unattended.
+- **A venue action is a row too**, of the family `hyperliquid` on the network
+  it was posted to, under the hash that was signed and with its nonce. It is
+  `confirmed` when the venue answers that it took the action, `rejected` when
+  the venue refused it or none of its orders took effect, and stays `unknown`
+  when no answer could be read. A cancel's row does not count in
+  `sends_per_hour`, which caps what leaves a wallet: a cancel moves nothing.
 
 ## Approval prompts
 
