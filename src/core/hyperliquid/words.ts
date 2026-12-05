@@ -1,10 +1,10 @@
 import type { Translations } from "../words"
 
 /**
- * The translations of the words of the Hyperliquid write tools' prompts (`web3_hyperliquid_cancel` and
- * `web3_hyperliquid_order`): their titles and intents, headline templates, fact labels, value templates and text
- * labels, each keyed by the English text the code writes. A translated template holds the placeholders of the English
- * one.
+ * The translations of the words of the Hyperliquid write tools' prompts (`web3_hyperliquid_cancel`,
+ * `web3_hyperliquid_order`, `web3_hyperliquid_reduce` and `web3_hyperliquid_modify`): their titles and intents,
+ * headline templates, fact labels, value templates and text labels, each keyed by the English text the code writes. A
+ * translated template holds the placeholders of the English one.
  */
 export const HYPERLIQUID_TRANSLATIONS: Translations = {
   ja: {
@@ -12,16 +12,24 @@ export const HYPERLIQUID_TRANSLATIONS: Translations = {
     "About to cancel orders on Hyperliquid": "Hyperliquid の注文をキャンセルしようとしています",
     "Place a Hyperliquid order": "Hyperliquid の注文の発注",
     "About to place an order on Hyperliquid": "Hyperliquid に注文を出そうとしています",
+    "Reduce a Hyperliquid position": "Hyperliquid のポジションの縮小",
+    "About to reduce a position on Hyperliquid": "Hyperliquid のポジションを縮小しようとしています",
+    "Modify a Hyperliquid order": "Hyperliquid の注文の変更",
+    "About to modify an order on Hyperliquid": "Hyperliquid の注文を変更しようとしています",
 
     "Cancel {count} order on {network}": "{network} の注文 {count} 件をキャンセル",
     "Cancel {count} orders on {network}": "{network} の注文 {count} 件をキャンセル",
     "Buy {size} {coin} on {network}": "{network} で {coin} を {size} 買う",
     "Sell {size} {coin} on {network}": "{network} で {coin} を {size} 売る",
+    "Reduce {coin} by {size} on {network}": "{network} で {coin} を {size} 減らす",
+    "Modify an order on {coin} on {network}": "{network} の {coin} の注文を変更",
 
     Effect: "影響",
     Market: "マーケット",
     Orders: "注文",
     Order: "注文の種類",
+    Side: "売買",
+    Replaces: "置き換える注文",
     Price: "価格",
     "Take profit": "利確",
     "Stop loss": "損切り",
@@ -39,6 +47,27 @@ export const HYPERLIQUID_TRANSLATIONS: Translations = {
     "limit, good till canceled": "指値、キャンセルするまで有効",
     "limit, post only": "指値、ポストオンリー",
     "limit, fills now or not at all": "指値、すぐに約定しなければ取り消し",
+    "close, fills now or not at all": "決済、すぐに約定しなければ取り消し",
+    "reduce-only limit, good till canceled": "リデュースオンリーの指値、キャンセルするまで有効",
+    "reduce-only limit, post only": "リデュースオンリーの指値、ポストオンリー",
+    "reduce-only limit, fills now or not at all": "リデュースオンリーの指値、すぐに約定しなければ取り消し",
+    "take profit and stop loss on the position": "ポジションへの利確と損切り",
+    "sell, reducing a long": "売り（ロングを減らす）",
+    "buy, reducing a short": "買い（ショートを減らす）",
+    "buy limit, good till canceled": "買いの指値、キャンセルするまで有効",
+    "buy limit, good till canceled, reduce-only": "買いの指値、キャンセルするまで有効、リデュースオンリー",
+    "buy limit, post only": "買いの指値、ポストオンリー",
+    "buy limit, post only, reduce-only": "買いの指値、ポストオンリー、リデュースオンリー",
+    "buy limit, fills now or not at all": "買いの指値、すぐに約定しなければ取り消し",
+    "buy limit, fills now or not at all, reduce-only": "買いの指値、すぐに約定しなければ取り消し、リデュースオンリー",
+    "sell limit, good till canceled": "売りの指値、キャンセルするまで有効",
+    "sell limit, good till canceled, reduce-only": "売りの指値、キャンセルするまで有効、リデュースオンリー",
+    "sell limit, post only": "売りの指値、ポストオンリー",
+    "sell limit, post only, reduce-only": "売りの指値、ポストオンリー、リデュースオンリー",
+    "sell limit, fills now or not at all": "売りの指値、すぐに約定しなければ取り消し",
+    "sell limit, fills now or not at all, reduce-only": "売りの指値、すぐに約定しなければ取り消し、リデュースオンリー",
+    "order {oid}": "注文 {oid}",
+    "client order {cloid}": "クライアント注文 {cloid}",
     "at {price} or better": "{price} かそれより有利な価格で",
     "at {price} at the worst": "最悪でも {price} で",
     "triggers at {trigger}, fills down to {price}": "{trigger} で発動し、{price} まで下げて約定",

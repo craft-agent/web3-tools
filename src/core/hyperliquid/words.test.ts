@@ -3,9 +3,12 @@ import { templatePlaceholders, wholeCallDescription } from "../describe"
 import { translator, type Words } from "../words"
 import { addMarkets } from "./cancel.fixtures"
 import { CLOID_1, cancelArgs, cleanCancelRigs, makeCancelRig } from "./cancel.testing"
+import { OID_GOLD, OID_SPOT, makeModifyRig, modifyArgs } from "./modify.testing"
 import { cleanOrderRigs, makeOrderRig, orderArgs } from "./order.testing"
+import { makeReduceRig, reduceArgs, tpslArgs } from "./reduce.testing"
 import type { VenueToolRig } from "./venue.rig"
 import { HYPERLIQUID_TRANSLATIONS } from "./words"
+import { OWNER } from "./write.fixtures"
 
 afterEach(() => {
   cleanCancelRigs()
@@ -56,11 +59,52 @@ async function orderWords(): Promise<string[]> {
   return (await Promise.all(calls.map((args) => wordsOf(rig, args)))).flat()
 }
 
-async function promptWords(): Promise<Set<string>> {
-  return new Set([...(await cancelWords()), ...(await orderWords())])
+async function reduceWords(): Promise<string[]> {
+  const rig = makeReduceRig()
+  const calls = [
+    reduceArgs(),
+    reduceArgs({ kind: "limit", price: "101" }),
+    reduceArgs({ kind: "limit", price: "101", tif: "alo" }),
+    reduceArgs({ kind: "limit", price: "101", tif: "ioc" }),
+    reduceArgs({ coin: "ETH", side: "buy", size: "3", price: "101" }),
+    tpslArgs(),
+    tpslArgs({ coin: "ETH", side: "buy", size: "3", tp: "90", sl: "110" }),
+    tpslArgs({ coin: "xyz:GOLD", size: "1.5" }),
+  ]
+  return (await Promise.all(calls.map((args) => wordsOf(rig, args)))).flat()
 }
 
-describe("the Japanese words of the cancel and order prompts", () => {
+/** Every combination of side, time in force and reduce-only the modify prompt words, as an open order each, modified by id and by client id. */
+async function modifyWords(): Promise<string[]> {
+  const rig = makeModifyRig()
+  const account = rig.fake.testnet.account(OWNER)
+  const calls: Record<string, unknown>[] = [modifyArgs(), modifyArgs({ oid: undefined, cloid: CLOID_1 })]
+  for (const side of ["B", "A"] as const) {
+    for (const tif of ["Gtc", "Alo", "Ioc"]) {
+      for (const reduceOnly of [false, true]) {
+        const oid = 2000 + calls.length
+        account.addOpenOrder({ coin: "BTC", side, price: "100", size: "1", oid, tif, reduceOnly })
+        calls.push(modifyArgs({ oid, price: "99.5" }))
+      }
+    }
+  }
+  calls.push(
+    modifyArgs({ coin: "xyz:GOLD", oid: OID_GOLD }),
+    modifyArgs({ coin: "@107", oid: OID_SPOT, price: "1.5", size: "10" }),
+  )
+  return (await Promise.all(calls.map((args) => wordsOf(rig, args)))).flat()
+}
+
+async function promptWords(): Promise<Set<string>> {
+  return new Set([
+    ...(await cancelWords()),
+    ...(await orderWords()),
+    ...(await reduceWords()),
+    ...(await modifyWords()),
+  ])
+}
+
+describe("the Japanese words of the cancel, order, reduce and modify prompts", () => {
   test("every word and template a prompt can draw has a Japanese entry that keeps its placeholders", async () => {
     const english = await promptWords()
     expect(english.size).toBeGreaterThan(10)
@@ -87,6 +131,43 @@ describe("the Japanese words of the cancel and order prompts", () => {
     ]) {
       expect(english.has(text), text).toBe(true)
     }
+  })
+
+  test("the reduce prompt draws every word of its own", async () => {
+    const english = new Set(await reduceWords())
+    for (const text of [
+      "Reduce a Hyperliquid position",
+      "Reduce {coin} by {size} on {network}",
+      "Side",
+      "reduce",
+      "close, fills now or not at all",
+      "reduce-only limit, good till canceled",
+      "reduce-only limit, post only",
+      "reduce-only limit, fills now or not at all",
+      "take profit and stop loss on the position",
+      "sell, reducing a long",
+      "buy, reducing a short",
+      "triggers at {trigger}, fills up to {price}",
+    ]) {
+      expect(english.has(text), text).toBe(true)
+    }
+  })
+
+  test("the modify prompt draws every word of its own, the twelve ways an order reads included", async () => {
+    const english = new Set(await modifyWords())
+    for (const text of [
+      "Modify a Hyperliquid order",
+      "Modify an order on {coin} on {network}",
+      "Replaces",
+      "order {oid}",
+      "client order {cloid}",
+      "reduce",
+      "increase",
+    ]) {
+      expect(english.has(text), text).toBe(true)
+    }
+    const orders = [...english].filter((text) => /^(buy|sell) limit, /.test(text))
+    expect(orders).toHaveLength(12)
   })
 
   test("the table holds nothing the prompts no longer draw", async () => {
