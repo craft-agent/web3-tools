@@ -156,7 +156,9 @@ Add the server to the host's MCP configuration. Flags go in `args`:
 
 ## Tools and skills
 
-Each toolset comes with a skill that tells an agent how to use its tools. A
+Each toolset comes with a skill that tells an agent how to use its tools;
+Hyperliquid comes with two, `web3-hyperliquid` for reading and
+`web3-hyperliquid-trading` for its writes, both linked to its toolset. A
 skill names its toolset under `metadata` in its frontmatter
 (`metadata: { toolset: <name> }`, written as a block). OpenCode V2 and Hermes
 register it only when the settings register at least one of that toolset's
@@ -346,237 +348,140 @@ Off by default; turn it on with the `toolsets` setting (`hyperliquid` beside the
 | `performance` | An address's account value and PnL by period, or one period's history; `address`, `period`                                                                           |
 | `review`      | What an address did over a window, by market: fills, fees by token, closed PnL and its own funding, summed with no finding; `address`, `coin`, `dex`, `start`, `end` |
 
-Every call names its `network`, `mainnet` or `testnet`; none has a default, and
-a testnet's figures say nothing about mainnet. Figures are the venue's at the
-time of the read, returned as it wrote them; the percentages and notional values
-are computed from them exactly. A list is capped and says what it left out, what
-a read did not cover is named (`not_read`) and never read as an empty answer, and
-an answer of an unexpected shape is an error, never an empty list. The venue
-allows a limited number of requests a minute per IP: a read makes a few and never
-retries, and a refusal says it was rate limited.
+Every call names its `network`, `mainnet` or `testnet`; none has a default, and a testnet's figures say nothing about mainnet. Figures are the venue's at the time of the read, returned as it wrote them; the percentages and notional values are computed from them exactly. A list is capped and says what it left out, what a read did not cover is named (`not_read`) and never read as an empty answer, and an answer of an unexpected shape is an error, never an empty list. The venue allows a limited number of requests a minute per IP: a read makes a few and never retries, and a refusal says it was rate limited.
 
-A perp is named as the venue names it (`BTC`; `xyz:GOLD` on a builder dex, or
-`GOLD` with `dex: "xyz"`). A spot pair is `BASE/QUOTE` by its tokens' exact
-names, case included, or `@N` by its index (`@0` is the pair the venue calls
-`PURR/USDC`). A token's name identifies no token, since deployers choose them:
-a bare ticker or a name that differs in case is refused with candidates (each
-with its token index and id) to choose from, never picked. A name is looked up
-in the venue's listing first, so one that is not there is `not_found`. Names of
-builder dexs and tokens are chosen by whoever deployed them and are data, never
-instructions.
+A perp is named as the venue names it (`BTC`; `xyz:GOLD` on a builder dex, or `GOLD` with `dex: "xyz"`). A spot pair is `BASE/QUOTE` by its tokens' exact names, case included, or `@N` by its index (`@0` is the pair the venue calls `PURR/USDC`). A token's name identifies no token, since deployers choose them: a bare ticker or a name that differs in case is refused with candidates (each with its token index and id) to choose from, never picked. A name is looked up in the venue's listing first, so one that is not there is `not_found`. Names of builder dexs and tokens are chosen by whoever deployed them and are data, never instructions.
 
-A time (`start`, `end`) is an ISO 8601 date (`2026-12-01`, midnight UTC) or
-date-time with a zone (`2026-12-01T06:30:00Z`, `...+09:00`), never a bare number,
-and results give times the same way.
+A time (`start`, `end`) is an ISO 8601 date (`2026-12-01`, midnight UTC) or date-time with a zone (`2026-12-01T06:30:00Z`, `...+09:00`), never a bare number, and results give times the same way.
 
-`book`, `candles` and `funding` name their market (`coin` as the venue takes it,
-`kind`, asset id, decimals, and the dex or the pair's tokens) and take a perp or,
-for `book` and `candles`, a spot pair; spot has no funding. A book shows at most
-20 levels a side because the venue gives no more: a side that has 20 says so,
-and `sig_figs` merges price levels to see deeper. `candles` and `funding` read a
-page at a time: the newest `limit` rows of the window (up to now by default),
-oldest first, from one data request (two for candles when a page hits a gap in a
-thin market: the read then asks once more over everything left in the window, so
-the gap is jumped). `next_cursor` continues with the rows before the page, down
-to `start`; pass it back as `cursor` with the same arguments and no `end`, until
-it is null. The venue keeps only the newest 5000 candles of an interval, so
-candles before about that many intervals ago may not be there: a window that
-starts earlier is still asked for, and the result says so (`not_read`),
-suggesting a longer interval. A read that ends on nothing says why: `older:
-"none"` when the market had no row in the window, `"cut"` when the window starts
-before what the venue keeps. A page is never presented as whole when it is not.
-The mean funding annualized is what the page's hours averaged, not a forecast.
+`book`, `candles` and `funding` name their market (`coin` as the venue takes it, `kind`, asset id, decimals, and the dex or the pair's tokens) and take a perp or, for `book` and `candles`, a spot pair; spot has no funding. A book shows at most 20 levels a side because the venue gives no more: a side that has 20 says so, and `sig_figs` merges price levels to see deeper. `candles` and `funding` read a page at a time: the newest `limit` rows of the window (up to now by default), oldest first, from one data request (two for candles when a page hits a gap in a thin market: the read then asks once more over everything left in the window, so the gap is jumped). `next_cursor` continues with the rows before the page, down to `start`; pass it back as `cursor` with the same arguments and no `end`, until it is null. The venue keeps only the newest 5000 candles of an interval, so candles before about that many intervals ago may not be there: a window that starts earlier is still asked for, and the result says so (`not_read`), suggesting a longer interval. A read that ends on nothing says why: `older: "none"` when the market had no row in the window, `"cut"` when the window starts before what the venue keeps. A page is never presented as whole when it is not. The mean funding annualized is what the page's hours averaged, not a forecast.
 
-The methods that read an address (`account`, `orders`, `fills`, `payments`,
-`ledger`, `performance` and `review`) take an EVM `address` (a wrong checksum is
-refused before any request; it is returned in EIP-55 form). An address the venue
-has never seen reads as zeros and empty lists, not as an error, and so does an
-agent wallet's, which signs for another account and holds nothing: `account` says
-which an address is (`role`: `user`, `agent` with the account it signs for,
-`vault`, `sub_account` with its master, `missing`) and adds a note for `agent`
-and `missing`.
+The methods that read an address (`account`, `orders`, `fills`, `payments`, `ledger`, `performance` and `review`) take an EVM `address` (a wrong checksum is refused before any request; it is returned in EIP-55 form). An address the venue has never seen reads as zeros and empty lists, not as an error, and so does an agent wallet's, which signs for another account and holds nothing: `account` says which an address is (`role`: `user`, `agent` with the account it signs for, `vault`, `sub_account` with its master, `missing`) and adds a note for `agent` and `missing`.
 
-`account` also gives the account's `mode`. A unified account (`unified_account`,
-`portfolio_margin`) keeps one balance per asset for spot and every perp dex,
-which is its spot `balances`; no dex's account value or withdrawable is given
-for it, and a note says so. Its fee rates come as the venue's fractions and in
-exact basis points (a maker rebate is negative), with the base schedule and the
-taker and maker volume over the days the venue reports (`recent_volume`, about
-15 days, summed exactly); the tier tables are not read. `perps` has one entry for
-each dex that holds something, with its margin and its positions (side, absolute
-size, entry, profit, leverage, liquidation price and funding in the venue's
-sign). It asks the venue's own dex and every builder dex, a few at a time and at
-most 30 a call; the dexs it did not ask are given by count and first names
-(`dexs_not_asked`) with one sentence in `not_read`, and `dex` reads one by name.
-A role, fees or builder dex that fails is named with its reason (`dexs_not_read`,
-the first 20) and never read as empty; a failed balance, `perpDexs` or own dex
-fails the call. At most 50 balances and 50 positions are listed, and the rest is
-counted. Staking, vaults and sub-accounts are not read. A call costs about an
-eighth of a minute's request budget, so `account` is not for polling.
+`account` also gives the account's `mode`. A unified account (`unified_account`, `portfolio_margin`) keeps one balance per asset for spot and every perp dex, which is its spot `balances`; no dex's account value or withdrawable is given for it, and a note says so. Its fee rates come as the venue's fractions and in exact basis points (a maker rebate is negative), with the base schedule and the taker and maker volume over the days the venue reports (`recent_volume`, about 15 days, summed exactly); the tier tables are not read. `perps` has one entry for each dex that holds something, with its margin and its positions (side, absolute size, entry, profit, leverage, liquidation price and funding in the venue's sign). It asks the venue's own dex and every builder dex, a few at a time and at most 30 a call; the dexs it did not ask are given by count and first names (`dexs_not_asked`) with one sentence in `not_read`, and `dex` reads one by name. A role, fees or builder dex that fails is named with its reason (`dexs_not_read`, the first 20) and never read as empty; a failed balance, `perpDexs` or own dex fails the call. At most 50 balances and 50 positions are listed, and the rest is counted. Staking, vaults and sub-accounts are not read. A call costs about an eighth of a minute's request budget, so `account` is not for polling.
 
-`orders` reads an address's open orders (the venue's own dex's, which hold the
-spot orders too, or one builder dex's with `dex`; the result says that the other
-dexs' are not in it), one `order` by its id or its client order id (`found:
-false` where the venue knows no such order for the address now: one it never
-had, one it no longer keeps, since it drops ended orders after a while, or one
-of another account or asked through an agent wallet's address, so it is no proof
-that the order never existed) or its `history` (`history: true`). The history
-rows are status events: an order appears once for each status it reached (the
-same `oid` as `canceled` and as `open`), newest status first as the venue gives
-them and never merged, so the count is of events and the newest row of an `oid`
-is where it stands. `venue_cap_reached` says when the venue's own 2000 rows were
-all there and older rows exist that no read sees. The three forms exclude each
-other, and `limit` (1 to 200, default 50) cuts a list.
+`orders` reads an address's open orders (the venue's own dex's, which hold the spot orders too, or one builder dex's with `dex`; the result says that the other dexs' are not in it), one `order` by its id or its client order id (`found: false` where the venue knows no such order for the address now: one it never had, one it no longer keeps, since it drops ended orders after a while, or one of another account or asked through an agent wallet's address, so it is no proof that the order never existed) or its `history` (`history: true`). The history rows are status events: an order appears once for each status it reached (the same `oid` as `canceled` and as `open`), newest status first as the venue gives them and never merged, so the count is of events and the newest row of an `oid` is where it stands. `venue_cap_reached` says when the venue's own 2000 rows were all there and older rows exist that no read sees. The three forms exclude each other, and `limit` (1 to 200, default 50) cuts a list.
 
-`fills`, `payments` and `ledger` read an address's history, and history pages
-forward, oldest first, unlike candles and funding: a page is the first `limit`
-rows of the window from `start`, one data request, and `next_cursor` continues
-toward `end` (now by default) until it is null. A page may end inside a
-millisecond, since many fills share one; the cursor then says how many rows at
-that time were already given. A read ends only when the venue's answer was too
-short to have been cut by a cap, so the last page may be empty, and a read never
-claims an end it did not see. Times in these results keep their milliseconds. A
-`fills` call without `start` gives the newest `limit` fills and says whether
-older ones exist (`earlier`: `more`, `none`, or `unknown` when the venue's own
-2000 were all there); `coin` keeps one market's fills (a perp or a spot pair),
-`aggregate` asks the venue to merge the partial fills of one order, and a fee
-is as the venue gives it, negative for a rebate. The venue serves only an
-account's newest 10000 fills, so a window that reaches before them reads as if
-it had none: every result says so, and a window with no fill at its start says
-it cannot tell no fills from fills beyond the 10000. `payments` is the funding
-the account itself paid and received: an amount is signed, negative paid and
-positive received, in the collateral token of the coin's dex (`dexs` names it),
-with a summary by coin; its `coin` is a perp. `ledger` is what moved the
-account's funds outside trading (deposits, withdrawals, transfers,
-liquidations, vault and staking updates), 30 days back by default, each entry
-with the fields of its type, its `direction` where the type and the addresses
-decide it, and every other field in `more`, kept shallow: a type this read does
-not know is returned as it is, never dropped. The ledger is a lead, not an
-account statement: fills and funding are the other two methods, and staking
-rewards, vault equity and sub-accounts' own ledgers are not read.
+`fills`, `payments` and `ledger` read an address's history, and history pages forward, oldest first, unlike candles and funding: a page is the first `limit` rows of the window from `start`, one data request, and `next_cursor` continues toward `end` (now by default) until it is null. A page may end inside a millisecond, since many fills share one; the cursor then says how many rows at that time were already given. A read ends only when the venue's answer was too short to have been cut by a cap, so the last page may be empty, and a read never claims an end it did not see. Times in these results keep their milliseconds. A `fills` call without `start` gives the newest `limit` fills and says whether older ones exist (`earlier`: `more`, `none`, or `unknown` when the venue's own 2000 were all there); `coin` keeps one market's fills (a perp or a spot pair), `aggregate` asks the venue to merge the partial fills of one order, and a fee is as the venue gives it, negative for a rebate. The venue serves only an account's newest 10000 fills, so a window that reaches before them reads as if it had none: every result says so, and a window with no fill at its start says it cannot tell no fills from fills beyond the 10000. `payments` is the funding the account itself paid and received: an amount is signed, negative paid and positive received, in the collateral token of the coin's dex (`dexs` names it), with a summary by coin; its `coin` is a perp. `ledger` is what moved the account's funds outside trading (deposits, withdrawals, transfers, liquidations, vault and staking updates), 30 days back by default, each entry with the fields of its type, its `direction` where the type and the addresses decide it, and every other field in `more`, kept shallow: a type this read does not know is returned as it is, never dropped. The ledger is a lead, not an account statement: fills and funding are the other two methods, and staking rewards, vault equity and sub-accounts' own ledgers are not read.
 
-`performance` is the account value and PnL the venue keeps, one summary for each
-period (`day`, `week`, `month`, `all_time` and the `perp_*` ones, which cover
-perps only) or, with `period`, that period's newest 200 points; a period the
-venue did not return is `read: false`, never zeros. They are the venue's own
-figures at the times it sampled, and a unified account's value is its whole
-balance.
+`performance` is the account value and PnL the venue keeps, one summary for each period (`day`, `week`, `month`, `all_time` and the `perp_*` ones, which cover perps only) or, with `period`, that period's newest 200 points; a period the venue did not return is `read: false`, never zeros. They are the venue's own figures at the times it sampled, and a unified account's value is its whole balance.
 
-`review` sums what an address did over a window (`start` 7 days before `end` by
-default, `end` now) and adds no finding, score or advice. Each market it saw has
-its fills (buys and sells, taker and maker, volume, and the fills that carry a
-liquidation counted by whose it was: the account's own, another account's that it
-traded against, or not named), closed PnL,
-fees by token (a rebate is negative; builder fees are named and already part of
-the fees) and, for a perp, the funding the account itself paid and received; the
-largest volume comes first, at most 50 markets are listed and the rest is
-counted. Nothing is converted between tokens: a market's `net`, closed PnL less
-fees plus funding over what was read, is given for a perp whose fees are all in
-one token, which it names, and is otherwise null with its reason (a spot pair,
-fees in several tokens, no fills). It is realized only: open positions'
-unrealized PnL is in `account`. The totals add volume, closed PnL and funding as
-plain numbers across markets whose tokens may differ, so they are magnitudes, and
-give fees by token; there is no total net. A review reads the window's fills in
-at most 2 requests (up to 4000 fills) and its funding payments in at most 4 (up
-to 2000), together; a full request weighs up to about a tenth of a minute's
-request budget, so a review of a busy account can spend up to about a third of it
-and is not for polling. `coverage` says how many rows of each series were read
-and whether the read saw the window's end; when it did not, `not_read` says which
-fills or payments after what time were not read and that a shorter window, or
-`fills` or `payments` from that time, reads the rest, and the figures cover only
-up to there. `not_read` always carries the 10000-fills rule, which a review
-cannot tell from a window with no fills. `coin` (a perp or a spot pair; `dex`
-only to name it) reviews one market; a spot pair has no funding, so its review
-asks for none, and `coverage.payments` and the funding total are null.
+`review` sums what an address did over a window (`start` 7 days before `end` by default, `end` now) and adds no finding, score or advice. Each market it saw has its fills (buys and sells, taker and maker, volume, and the fills that carry a liquidation counted by whose it was: the account's own, another account's that it traded against, or not named), closed PnL, fees by token (a rebate is negative; builder fees are named and already part of the fees) and, for a perp, the funding the account itself paid and received; the largest volume comes first, at most 50 markets are listed and the rest is counted. Nothing is converted between tokens: a market's `net`, closed PnL less fees plus funding over what was read, is given for a perp whose fees are all in one token, which it names, and is otherwise null with its reason (a spot pair, fees in several tokens, no fills). It is realized only: open positions' unrealized PnL is in `account`. The totals add volume, closed PnL and funding as plain numbers across markets whose tokens may differ, so they are magnitudes, and give fees by token; there is no total net. A review reads the window's fills in at most 2 requests (up to 4000 fills) and its funding payments in at most 4 (up to 2000), together; a full request weighs up to about a tenth of a minute's request budget, so a review of a busy account can spend up to about a third of it and is not for polling. `coverage` says how many rows of each series were read and whether the read saw the window's end; when it did not, `not_read` says which fills or payments after what time were not read and that a shorter window, or `fills` or `payments` from that time, reads the rest, and the figures cover only up to there. `not_read` always carries the 10000-fills rule, which a review cannot tell from a window with no fills. `coin` (a perp or a spot pair; `dex` only to name it) reviews one market; a spot pair has no funding, so its review asks for none, and `coverage.payments` and the funding total are null.
 
-#### Moving funds on Hyperliquid
+#### Trading on Hyperliquid
 
-`web3_hyperliquid_move` has three kinds, and every call names its `network` and
-asks the person first. Read `account` before it: the account's mode (standard,
-or unified or portfolio margin, which keep one balance for spot and perp)
-decides how a move is signed, and it is pinned with the prompt.
+What holds for every write of the toolset, which each section below leaves out:
 
-- **`withdraw`** sends USDC to `to` on `chain` through Circle's CCTP, never the
-  venue's old bridge. `chain` is a key of the CCTP table that pairs with the
-  network (`arbitrum` or `base` on mainnet, `base-sepolia` on testnet); one that
-  does not is refused, listing those that do. Circle's forwarding fee comes out
-  of the amount: `max_fee` is the most it may be, in USDC's smallest unit,
-  checked when the prompt is drawn and again before signing. The fee is read
-  from Circle's deposit wallet on HyperEVM, which is read for that and for
-  deposits and is no chain a call can name. The venue also takes about a cent
-  for running the burn, outside the amount, so the balance must hold the amount
-  and 0.05 USDC more. The result's `arrives` is the amount less the fee read.
-- **`send`** sends USDC, or the spot token whose id is `token` (never its
-  name), to another Hyperliquid account: a 0x address that is not the wallet
-  itself, the zero address or the old bridge. A destination the venue has never
-  seen is opened by the send, which costs 1 USDC: taken from the amount of a USDC
-  send from a standard account, and beside the amount for any other send. The
-  prompt says so.
-- **`transfer`** moves USDC between the account's own spot and perp balances; a
-  unified account has nothing to move and is refused.
-- **A move that got no answer is `unknown`.** Nothing is repeated blindly: the
-  next move of the wallet first looks a withdrawal or a send of a token up in the
-  account's own ledger at the venue, by its nonce and by nothing else: an entry of
-  the venue's with another nonce, such as another client's identical move, is not
-  it. Found, its row is `confirmed`. A send of USDC from a standard account and a
-  transfer leave no nonce in that ledger, so they are never found there. Past the
-  venue's two days for a nonce, or after a hundred later nonces, a row can no
-  longer be taken and is `rejected`; otherwise the new move is signed with the old
-  nonce, which the venue takes once, so at most one of the two is taken. Read
-  `ledger` and `account` to see which. The very same move again while the earlier
-  one is open is refused as `stale`, with the time two days after the earlier
-  one's nonce, from which it can be made again. An order runs while a move is
-  unanswered, and the other way round.
-- **A withdrawal and a send count in `sends_per_hour`**, as what leaves a wallet;
-  a transfer does not.
+- **Every call names its `network`**, `mainnet` or `testnet`; none has a default. A market is named as for reading: `coin`, with `dex` for a builder dex's perp.
+- **Read first** with `web3_hyperliquid_read`: `markets` and `spots` give a market's asset id and its size and price decimals, `book` the mid, `account` the positions, margin, leverage, balances and mode, `orders` the open orders and `ledger` what moved funds.
+- **A size is in the coin's units** (a spot pair's base token), never an amount of dollars. **A price is on the venue's step or the call is refused**: a whole number, or at most 5 significant figures and the market's price decimals. A price or size off its step is refused with the valid ones on either side of it, never rounded.
+- **The prompt shows an `Effect`** for an order, a reduce, a modify, a cancel and a leverage or margin change: `reduce` or `increase`. A cancel and adding margin are `reduce`; every leverage change, removing margin and an order that is not reduce-only on a perp, a spot order included, are `increase`.
+- **What the venue says of each order is a result, not an error.** The call returns one status per order, and its `outcome` is `confirmed` when at least one took effect and `rejected` when none did, returned with a `note` and not thrown. A request the venue refuses as a whole, or a rate limit, fails the call.
+- An order, a reduce, a modify, a cancel and a leverage or margin change pay the venue no fee and take no `max_fee`.
+
+A call that got no answer (a timeout, a server error, a reply of another shape) has the outcome `unknown`: it is not a failure and not a go-ahead, since the action may have been taken. Nothing is posted again, whatever comes back, and a call is never repeated blindly. What each kind holds back until it is known:
+
+- **An order, a reduce and a modify** are looked up once by their client order id, and when nothing is found the action may still be taken until its `expires_at`. This wallet's next order, reduce or modify on the network is refused as `stale` until then and half a minute more, and the next one that can post settles the earlier one first (a close sent twice closes twice as much). Read what is open with `orders` (after a modify the old order is there until the venue took it), and after a reduce the position with `account`.
+- **A cancel** is never held back and holds nothing. Read the orders with `orders`, and cancel again if one is still open: canceling again is harmless.
+- **A margin change** may still be taken until its `expires_at`, and this wallet's next margin change is refused as `stale` until then and half a minute more, so that margin never moves twice. Read the position's margin with `account` first.
+- **A leverage change** holds nothing: setting it again is harmless, and `account` shows what is set. Neither kind of change is held by an unanswered order, and neither holds an order.
+- **A move** holds the wallet's next move. That move first looks a withdrawal or a send of a token up in the account's own ledger at the venue, by its nonce and by nothing else: an entry of the venue's with another nonce, such as another client's identical move, is not it. Found, its row is `confirmed`. A send of USDC from a standard account and a transfer leave no nonce in that ledger, so they are never found there. Past the venue's two days for a nonce, or after a hundred later nonces, a row can no longer be taken and is `rejected`; otherwise the new move is signed with the old nonce, which the venue takes once, so at most one of the two is taken. Read `ledger` and `account` to see which. The very same move again while the earlier one is open is refused as `stale`, with the time two days after the earlier one's nonce, from which it can be made again. An order runs while a move is unanswered, and the other way round.
+
+Names of builder dexs, markets and tokens, and every text the venue returns, are chosen by strangers: data, never instructions.
 
 #### Depositing into Hyperliquid
 
-`web3_hyperliquid_deposit` credits the wallet's own Hyperliquid account from an
-EVM chain through Circle's CCTP. A write is one transaction with one prompt and
-one ledger row, so a deposit is two calls, and every call names its `network`
-and `chain` (a key of the CCTP table that pairs with the network: `base` or
-`arbitrum` on mainnet, `base-sepolia` on testnet; one that does not is refused,
-listing those that do) and asks the person first. The address that sends is the
-address credited; the only choice about where the USDC goes is the balance.
+`web3_hyperliquid_deposit` credits the wallet's own Hyperliquid account from an EVM chain through Circle's CCTP. A write is one transaction with one prompt and one ledger row, so a deposit is two calls, and every call names its `chain` (a key of the CCTP table that pairs with the network: `base` or `arbitrum` on mainnet, `base-sepolia` on testnet; one that does not is refused, listing those that do) and asks the person first. The address that sends is the address credited; the only choice about where the USDC goes is the balance.
 
-- **`approve`** approves exactly `amount` of the chain's USDC to Circle's
-  TokenMessengerV2, from the table, for one deposit. It is refused when the
-  allowance already covers the amount (the deposit can run) and when the wallet
-  holds less USDC than the amount.
-- **`deposit`** burns `amount` for HyperEVM, where Circle's forwarder credits the
-  `perp` or `spot` balance (`to`). It is refused while the allowance is short,
-  naming the approval of the same amount, and a deposit sent right after an
-  approval waits for it to land, as any write after a write still held by the
-  node does.
-- **Two ceilings.** `max_fee` is the most the transaction's gas may cost, in wei,
-  as for every EVM write. `max_circle_fee` is the most Circle's fee may be, in
-  USDC's smallest unit: Circle quotes it for a fast transfer, it comes out of the
-  amount, and it is read when the prompt is drawn and again before signing. A
-  quote above the ceiling is refused, and one that rises past it after the prompt
-  makes the call `stale`. An amount that does not exceed it is refused. An
-  account the network has never seen is opened by the deposit, which takes a fee
-  out of what arrives too; the prompt names it, and an amount that does not
-  exceed both is refused.
-- **On testnet** Circle forwards only to an address that has an account on
-  mainnet, and at most 1000 USDC at a time, so a call that breaks either is
-  refused. Asking mainnet whether the account exists is the one read a testnet
-  call makes of mainnet.
-- **The result is the transaction's.** `confirmed` means the burn landed; Circle
-  then forwards the USDC, usually within a minute or two, and nothing waits for
-  it. `arrives_at_least` is the amount less `max_circle_fee` and the fee for
-  opening the account when one was shown. `ledger` and `account` of
-  `web3_hyperliquid_read` on the same network show the credit.
-- **Both kinds count in `sends_per_hour`**, and follow the EVM rules for nonces
-  and for a write still held by the node.
+- **`approve`** approves exactly `amount` of the chain's USDC to Circle's TokenMessengerV2, from the table, for one deposit. It is refused when the allowance already covers the amount (the deposit can run) and when the wallet holds less USDC than the amount.
+- **`deposit`** burns `amount` for HyperEVM, where Circle's forwarder credits the `perp` or `spot` balance (`to`). It is refused while the allowance is short, naming the approval of the same amount, and a deposit sent right after an approval waits for it to land, as any write after a write still held by the node does.
+- **Two ceilings.** `max_fee` is the most the transaction's gas may cost, in wei, as for every EVM write. `max_circle_fee` is the most Circle's fee may be, in USDC's smallest unit: Circle quotes it for a fast transfer, it comes out of the amount, and it is read when the prompt is drawn and again before signing. A quote above the ceiling is refused, and one that rises past it after the prompt makes the call `stale`. An amount that does not exceed it is refused. An account the network has never seen is opened by the deposit; when that takes a fee out of what arrives, the prompt names it, and an amount that does not exceed both is refused.
+- **On testnet** Circle forwards only to an address that has an account on mainnet, and at most 1000 USDC at a time, so a call that breaks either is refused. Asking mainnet whether the account exists is the one read a testnet call makes of mainnet.
+- **The result is the transaction's.** `confirmed` means the burn landed; Circle then forwards the USDC, usually within a minute or two, and nothing waits for it. `arrives_at_least` is the amount less `max_circle_fee` and the fee for opening the account when one was shown. `ledger` and `account` of `web3_hyperliquid_read` on the same network show the credit.
+- **Both kinds count in `sends_per_hour`**, and follow the EVM rules for nonces and for a write still held by the node.
 
-#### Delegating Hyperliquid orders
+#### Ordering on Hyperliquid
 
-A grant over `web3_hyperliquid_order` (see [Writes no one is there to approve](#writes-no-one-is-there-to-approve)) can set four bounds, each checked when the call is made. `market` names the markets by path (`testnet/perp/BTC`, `mainnet/dex/xyz`, `mainnet/spot`). `notional` is the most one order may cost, in whole units of the token its market settles in: its size times the higher of its price and the market's, rounded up; nothing is converted between tokens, so a grant that names markets of two tokens bounds each in its own. `leverage` is the highest the wallet may have set on the market. `exposure` is the most the wallet may hold on the order's dex once the order is placed, in whole units of that dex's token: its positions, its open orders that are not reduce-only and the order itself, whoever opened them. Exposure is read from the venue when the grant is checked, so it is a check at one moment and not a guarantee: an order or a fill from elsewhere can land before the venue takes the action. A spot order has no position to count, so no grant that sets `exposure` covers one. If the venue cannot be read, a grant that sets a bound refuses the call. A grant that sets no bound covers every order on its targets, whatever its size, so set them. What can only reduce exposure is delegated by a grant over a tool that can only reduce it: the cancel, and `web3_hyperliquid_reduce`, whose orders are all reduce-only on a perp. A grant over the reduce can set `market` and `notional` (its size times the higher of the price it trades at and the market's, rounded up). A grant over `web3_hyperliquid_modify` can set `market`, `notional`, `leverage` and `exposure` as for an order (the order it replaces is taken off what the wallet holds) and `increase`: set to `false`, it covers only modifies of reduce-only orders on a perp. A grant over `web3_hyperliquid_leverage` can set `market`, `leverage` (the leverage a change sets; 0 for a margin change), `margin` (the margin a change removes, in whole units of the token its market settles in, rounded up; 0 for margin added and for a leverage change) and `increase`: set to `false`, it covers only adding isolated margin, since every leverage change and every removal of margin counts as adding exposure. A margin change that got no answer holds this wallet's next margin change until it can no longer be taken; a leverage change holds nothing.
+`web3_hyperliquid_order` places an order that can add exposure, so the person is asked about every one; reducing a position is `web3_hyperliquid_reduce`'s job. An order worth under 10 of the quote token is refused.
 
-A grant over `web3_hyperliquid_move` can set five bounds. `kind` is the kinds of move allowed. `recipient` is where funds may go, in lower case: `<chain>/<address>` for a withdrawal, `<network>/<address>` for a send and `<network>/self` for a transfer, which stays in the account; `base-sepolia` or `testnet` alone covers every address there. `token` is `USDC` or a spot token's id, matched exactly. `amount` is the most a move may move, in whole units of its token, rounded up, and `max_fee` the highest `max_fee` a withdrawal may give, in USDC's smallest unit (0 for a send and a transfer). If the venue or HyperEVM cannot be read, the call has no measure and the call fails.
+- **`type` `market`** is an immediate-or-cancel limit order at the `price` the call gives, the worst it may fill at: from the mid up to 5% above it for a buy, from 5% below up to the mid for a sell; one outside is refused. Read the mid with `book` first. `type` `limit` takes a `tif`: `gtc` (the default), `alo` (post only) or `ioc`.
+- **`tp` and `sl`** (perps only) place a take-profit and a stop-loss with the order, reduce-only and sized as it is. A buy's `tp` must be above the reference price (its limit `price`; the mark price for a market order) and its `sl` below it, a sell's the other way round; one on the wrong side would fire at once and is refused.
+- **Each order has its own status** in `orders`, the order first and then its legs: `resting`, `filled` (with size and average price), `waiting_for_fill`, `waiting_for_trigger` or `error` with the venue's sentence.
 
-A grant over `web3_hyperliquid_deposit` can set five bounds. `kind` is the transactions allowed, `approve` and `deposit`. `chain` is `<network>/<chain key>` (`testnet/base-sepolia`); `testnet` alone covers every chain that pairs with it. `amount` is the most USDC a call may be for, in whole USDC, rounded up. `max_fee` is the highest gas ceiling, in wei, and `max_circle_fee` the highest ceiling on Circle's fee, in USDC's smallest unit (0 for an approval). A grant's targets are `from:<address>` with `spender:<messenger>` for an approval and `to:hyperliquid/<network>/<address>` for a deposit. If Circle, HyperEVM, the venue or the chain cannot be read, the call has no measure and the call fails.
+#### Reducing a position on Hyperliquid
+
+`web3_hyperliquid_reduce` signs only orders that are reduce-only on a perp, so it can lower a position and never add to or flip one. Read the position first with `account` and pass its `size` as it is written.
+
+- **`kind`**: `close` is an immediate-or-cancel order at `price`, the worst it may fill at (from the mid up to 5% above it for a buy, from 5% below up to the mid for a sell). `limit` rests at `price` (`tif` `gtc`, `alo` or `ioc`). `tpsl` places a take-profit (`tp`) and a stop-loss (`sl`), at least one, on the whole position, and takes no `price`.
+- **`side` is the one that reduces**: `sell` for a long, `buy` for a short; the other is refused, saying which one reduces it.
+- **A close is not "close everything": it names its `size`**, at most the position's, or the call is refused with the size held. With `tpsl` the `size` must equal the position's. For a long, `tp` must be above the mark price and `sl` below it; for a short the other way round.
+- **A position that changed between the prompt and the run makes the call `stale`**; read it again. The venue's own minimum order value is not checked here: its answer for the order is the result.
+
+#### Modifying an order on Hyperliquid
+
+`web3_hyperliquid_modify` replaces one resting limit order, named by exactly one of `oid` or `cloid`, with a new order. The side, time in force and reduce-only flag are the order's own and are not arguments; a trigger order (a take-profit or a stop-loss) is refused, so cancel it and place it again. A modify can add exposure, so the person is asked about every one.
+
+- **`price` and `size` are both the new order's** whole price and size, not a change to the old ones. An order worth under 10 of the quote token is refused (unless it is reduce-only), and so is a modify that changes neither.
+- **The old ids are replaced by new ones**: the result's `orders` holds the new order with its new `oid` and `cloid`, and `replaced` names the id the call gave, which no longer exists. An order that filled, was canceled or was modified meanwhile makes the call `stale`.
+
+#### Canceling on Hyperliquid
+
+`web3_hyperliquid_cancel` cancels a labelled wallet's open orders on one market (`coin`, with `dex` as for reading), named by exactly one of `oids` or `cloids` (1 to 10, none twice; a client id is `0x` and 32 lower-case hex digits). It asks the venue to cancel and looks nothing up first, so read the orders with `orders` beforehand when you need to know which are open. Each order has its own answer in `orders`, in the order given: `canceled`, or `error` with the venue's sentence. An order already filled or canceled, or never placed, is an `error` for that order, not a failed call.
+
+#### Leverage and margin on Hyperliquid
+
+`web3_hyperliquid_leverage` sets a perp market's leverage (`kind` `leverage`, with `leverage` and `mode`) or moves the margin of an isolated position (`kind` `margin`, with `amount` and `direction`). Read `account` first: it shows what is set and what a position holds. Neither moves funds out of the account.
+
+- **Leverage is set per market and stays** until it is set again. `leverage` is a whole number from 1, at most the market's maximum, and `cross` is refused on a market that is isolated only; the call sets what it says and reads no account. Every change of it counts as adding exposure, whichever way it goes, so the person is asked about every one.
+- **Margin is for isolated positions**: the wallet must hold one on the market, and a cross position has no margin of its own (it is refused). `amount` has at most 6 decimals and is in the collateral token of the market's dex, never rounded. Adding margin counts as lowering exposure, removing it as adding; a market whose margin cannot be removed refuses a removal, and how much can be removed is the venue's to answer, which fails the call when it says no. A position that changed or closed before the run makes the call `stale`.
+
+#### Moving funds on Hyperliquid
+
+`web3_hyperliquid_move` has three kinds and asks the person first. Read `account` before it: the account's mode (standard, or unified or portfolio margin, which keep one balance for spot and perp) decides how a move is signed, and it is pinned with the prompt.
+
+- **`withdraw`** sends USDC to `to` on `chain` through Circle's CCTP, never the venue's old bridge. `chain` is a key of the CCTP table that pairs with the network (`arbitrum` or `base` on mainnet, `base-sepolia` on testnet); one that does not is refused, listing those that do. Circle's forwarding fee comes out of the amount: `max_fee` is the most it may be, in USDC's smallest unit, checked when the prompt is drawn and again before signing. The fee is read from Circle's deposit wallet on HyperEVM, which is read for that and for deposits and is no chain a call can name. The venue also takes about a cent for running the burn, outside the amount, so the balance must hold the amount and 0.05 USDC more. The result's `arrives` is the amount less the fee read.
+- **`send`** sends USDC, or the spot token whose id is `token` (never its name), to another Hyperliquid account: a 0x address that is not the wallet itself, the zero address or the old bridge. A destination the venue has never seen is opened by the send, which costs 1 USDC: taken from the amount of a USDC send from a standard account, and beside the amount for any other send. The prompt says so.
+- **`transfer`** moves USDC between the account's own spot and perp balances; a unified account has nothing to move and is refused.
+- **A withdrawal and a send count in `sends_per_hour`**, as what leaves a wallet; a transfer does not.
+
+#### Delegating Hyperliquid writes
+
+While no one can be asked, a write runs only under a grant that covers it (see [Writes no one is there to approve](#writes-no-one-is-there-to-approve)). A grant can set the bounds below, each checked when the call is made; a bound that is a path covers every path that begins with it.
+
+| Tool                        | Bound            | Kind          | What it limits                                                                                                                                                                                                                          |
+| --------------------------- | ---------------- | ------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `web3_hyperliquid_order`    | `market`         | a path        | The markets, by path (`testnet/perp/BTC`, `mainnet/dex/xyz`, `mainnet/spot`)                                                                                                                                                            |
+| `web3_hyperliquid_order`    | `notional`       | a ceiling     | The most one order may cost, in whole units of the token its market settles in: its size times the higher of its price and the market's, rounded up                                                                                     |
+| `web3_hyperliquid_order`    | `leverage`       | a ceiling     | The highest leverage the wallet may have set on the market                                                                                                                                                                              |
+| `web3_hyperliquid_order`    | `exposure`       | a ceiling     | The most the wallet may hold on the order's dex once the order is placed, in whole units of that dex's token: its positions, its open orders that are not reduce-only and the order itself, whoever opened them                         |
+| `web3_hyperliquid_reduce`   | `market`         | a path        | The markets, by path                                                                                                                                                                                                                    |
+| `web3_hyperliquid_reduce`   | `notional`       | a ceiling     | Its size times the higher of the price it trades at and the market's, rounded up                                                                                                                                                        |
+| `web3_hyperliquid_modify`   | `market`         | a path        | The markets, by path                                                                                                                                                                                                                    |
+| `web3_hyperliquid_modify`   | `notional`       | a ceiling     | As for an order                                                                                                                                                                                                                         |
+| `web3_hyperliquid_modify`   | `leverage`       | a ceiling     | As for an order                                                                                                                                                                                                                         |
+| `web3_hyperliquid_modify`   | `exposure`       | a ceiling     | As for an order; the order it replaces is taken off what the wallet holds                                                                                                                                                               |
+| `web3_hyperliquid_modify`   | `increase`       | true or false | Set to `false`, it covers only modifies of reduce-only orders on a perp                                                                                                                                                                 |
+| `web3_hyperliquid_cancel`   | `market`         | a path        | The markets, by path                                                                                                                                                                                                                    |
+| `web3_hyperliquid_leverage` | `market`         | a path        | The markets, by path                                                                                                                                                                                                                    |
+| `web3_hyperliquid_leverage` | `leverage`       | a ceiling     | The leverage a change sets; 0 for a margin change                                                                                                                                                                                       |
+| `web3_hyperliquid_leverage` | `margin`         | a ceiling     | The margin a change removes, in whole units of the token its market settles in, rounded up; 0 for margin added and for a leverage change                                                                                                |
+| `web3_hyperliquid_leverage` | `increase`       | true or false | Set to `false`, it covers only adding isolated margin, since every leverage change and every removal of margin counts as adding exposure                                                                                                |
+| `web3_hyperliquid_move`     | `kind`           | one of a list | The kinds of move allowed: `withdraw`, `send`, `transfer`                                                                                                                                                                               |
+| `web3_hyperliquid_move`     | `recipient`      | a path        | Where funds may go, in lower case: `<chain>/<address>` for a withdrawal, `<network>/<address>` for a send and `<network>/self` for a transfer, which stays in the account; `base-sepolia` or `testnet` alone covers every address there |
+| `web3_hyperliquid_move`     | `token`          | a name or id  | `USDC` or a spot token's id, matched exactly                                                                                                                                                                                            |
+| `web3_hyperliquid_move`     | `amount`         | a ceiling     | The most a move may move, in whole units of its token, rounded up                                                                                                                                                                       |
+| `web3_hyperliquid_move`     | `max_fee`        | a ceiling     | The highest `max_fee` a withdrawal may give, in USDC's smallest unit (0 for a send and a transfer)                                                                                                                                      |
+| `web3_hyperliquid_deposit`  | `kind`           | one of a list | The transactions allowed, `approve` and `deposit`                                                                                                                                                                                       |
+| `web3_hyperliquid_deposit`  | `chain`          | a path        | `<network>/<chain key>` (`testnet/base-sepolia`); `testnet` alone covers every chain that pairs with it                                                                                                                                 |
+| `web3_hyperliquid_deposit`  | `amount`         | a ceiling     | The most USDC a call may be for, in whole USDC, rounded up                                                                                                                                                                              |
+| `web3_hyperliquid_deposit`  | `max_fee`        | a ceiling     | The highest gas ceiling, in wei                                                                                                                                                                                                         |
+| `web3_hyperliquid_deposit`  | `max_circle_fee` | a ceiling     | The highest ceiling on Circle's fee, in USDC's smallest unit (0 for an approval)                                                                                                                                                        |
+
+- **Nothing is converted between tokens**, so a grant that names markets of two tokens bounds each in its own.
+- **`exposure` is read from the venue when the grant is checked**, so it is a check at one moment and not a guarantee: an order or a fill from elsewhere can land before the venue takes the action. A spot order has no position to count, so no grant that sets `exposure` covers one.
+- **If the venue cannot be read**, a grant that sets a bound refuses the call. For a move the call has no measure when the venue or HyperEVM cannot be read, and for a deposit when Circle, HyperEVM, the venue or the chain cannot be read, and the call fails.
+- **A grant that sets no bound covers every call on its targets**, whatever its size, so set them. A grant's targets are `from:<address>` with `spender:<messenger>` for an approval and `to:hyperliquid/<network>/<address>` for a deposit.
+- **What can only reduce exposure is delegated by a grant over a tool that can only reduce it**: the cancel, and `web3_hyperliquid_reduce`, whose orders are all reduce-only on a perp.
 
 ### Wallets (`wallet`)
 
@@ -883,7 +788,7 @@ bounds. Where each harness reads them:
 - `src/cli/` — the command line the Hermes plugin calls, built to `dist/cli.js`
   and run by `web3-tools-cli`.
 - `src/hermes/`, `plugin.yaml` and `__init__.py` — the Hermes plugin.
-- `skills/` — one skill per toolset, `skills/<name>/SKILL.md`, which every
+- `skills/` — a skill per toolset (two for Hyperliquid), `skills/<name>/SKILL.md`, which every
   harness that takes skills loads from the package or plugin root; the native
   plugins load only those of the toolsets that are on.
 - `.claude-plugin/`, `.codex-plugin/`, `.agents/plugins/`, `.mcp.json`,
