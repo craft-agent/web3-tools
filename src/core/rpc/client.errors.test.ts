@@ -20,6 +20,12 @@ function http(status: number, headers?: Record<string, string>, body: unknown = 
   return { http: { status, body, headers } }
 }
 
+/** The body Alchemy answers with, beside HTTP 403, when the key's app has `network` turned off. */
+function networkOff(network: string): unknown {
+  const message = `${network} is not enabled for this app. Visit this page to enable the network: https://dashboard.alchemy.com/apps/app-id-0123/networks`
+  return { jsonrpc: "2.0", id: 1, error: { code: -32600, message } }
+}
+
 describe("JsonRpcClient HTTP failures", () => {
   test("a redirect is upstream_error and is never followed", async () => {
     const { client, requests } = baseClient({ m: http(302, { location: "https://elsewhere.example/" }) })
@@ -69,6 +75,42 @@ describe("JsonRpcClient HTTP failures", () => {
       expect(alchemy.message).toBe("Base (Alchemy) refused the key in ALCHEMY_API_KEY.")
       expect((await toolError(solana.call("m"))).message).toBe("Solana (Helius) refused the key in HELIUS_API_KEY.")
     }
+  })
+
+  test("a 403 that says the key's app has the network turned off is forbidden and names the fix", async () => {
+    const { fetch } = fakeRpc({ m: http(403, undefined, networkOff("BASE_MAINNET")) })
+    const error = await toolError(clientsFor(fetch, ALCHEMY_ENV).base.call("m"))
+
+    expect(error.code).toBe("forbidden")
+    expect(error.details).toEqual({ reason: "network_off" })
+    expect(error.message).toBe(
+      "Alchemy took the key in ALCHEMY_API_KEY, and the key's app has Base turned off. Turn Base on in that app's network settings at Alchemy.",
+    )
+    for (const part of ["BASE_MAINNET", "dashboard", "app-id-0123", "http"]) expect(error.message).not.toContain(part)
+  })
+
+  test("a 403 with another reason, or with none that can be read, is still a refused key", async () => {
+    const other = { jsonrpc: "2.0", id: 1, error: { code: -32600, message: "Unspecified origin not on whitelist." } }
+    const bodies = [other, "<html>BASE_MAINNET is not enabled for this app.</html>", { error: "is not enabled" }, "[]"]
+    for (const body of bodies) {
+      const { fetch } = fakeRpc({ m: http(403, undefined, body) })
+      const error = await toolError(clientsFor(fetch, ALCHEMY_ENV).base.call("m"))
+
+      expect(error.code).toBe("unauthenticated")
+      expect(error.message).toBe("Base (Alchemy) refused the key in ALCHEMY_API_KEY.")
+    }
+  })
+
+  test("the same words from Helius or a public endpoint change nothing: only Alchemy turns networks off", async () => {
+    const { fetch } = fakeRpc({ m: http(403, undefined, networkOff("SOLANA_MAINNET")) })
+    const keyed = clientsFor(fetch, HELIUS_ENV)
+
+    const helius = await toolError(keyed.solana.call("m"))
+    expect(helius.code).toBe("unauthenticated")
+    expect(helius.message).toBe("Solana (Helius) refused the key in HELIUS_API_KEY.")
+    const open = await toolError(keyed.base.call("m"))
+    expect(open.code).toBe("upstream_error")
+    expect(open.message).toBe("Base (public endpoint) answered HTTP 403.")
   })
 
   test("401 from the public endpoint is only upstream_error", async () => {

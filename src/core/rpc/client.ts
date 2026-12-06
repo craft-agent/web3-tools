@@ -1,6 +1,6 @@
 import type { SolanaChain } from "../chains/solana"
 import { ToolError } from "../errors"
-import { Transport, type FetchLike, type TransportOptions } from "../http/transport"
+import { HTTP_FORBIDDEN, Transport, type FetchLike, type TransportOptions } from "../http/transport"
 import { isPlainObject, maskDeep, maskSecrets } from "./mask"
 import {
   ALCHEMY_KEY_VARIABLE,
@@ -8,6 +8,7 @@ import {
   evmEndpoint,
   providerLabel,
   providerSecrets,
+  saysNetworkOff,
   solanaEndpoint,
   type Endpoint,
   type Env,
@@ -66,6 +67,7 @@ export class JsonRpcClient {
   readonly #transport: Transport
   readonly #secrets: string[]
   readonly #rateLimitCodes: ReadonlySet<number>
+  readonly #keyVariable: string | undefined
   #nextId = 1
 
   constructor(
@@ -82,6 +84,7 @@ export class JsonRpcClient {
     this.#name = target.name
     this.#endpoint = target.endpoint
     this.#rateLimitCodes = target.rateLimitCodes ?? RATE_LIMIT_CODES
+    this.#keyVariable = target.keyVariable
     this.provider = target.endpoint.provider
     this.#secrets = providerSecrets(options.env)
     this.#transport = new Transport(
@@ -112,8 +115,31 @@ export class JsonRpcClient {
       method: "POST",
       headers: { "content-type": "application/json", accept: "application/json", ...this.#endpoint.headers },
       body: JSON.stringify({ jsonrpc: "2.0", id, method, params: params ?? [] }),
+      answers: [HTTP_FORBIDDEN],
     } as const
-    return this.#transport.send(request, (text, headers) => this.#unwrap<T>(text, id, method, headers))
+    return this.#transport.send(request, (text, headers, status) => {
+      if (status === HTTP_FORBIDDEN) throw this.#forbidden(text, headers)
+      return this.#unwrap<T>(text, id, method, headers)
+    })
+  }
+
+  /**
+   * The error a 403 is. A provider that took the key and has this chain's network turned off for the key's app says
+   * so in its body: that is `forbidden`, and its message names the fix and nothing of the body, which links to the
+   * app. Any other 403 is what the transport makes of the status.
+   */
+  #forbidden(text: string, headers: Headers): ToolError {
+    const failure = parseReply(text)?.error
+    const said = isPlainObject(failure) && typeof failure.message === "string" ? failure.message : ""
+    if (!saysNetworkOff(this.provider, said)) {
+      return this.#transport.statusError(HTTP_FORBIDDEN, headers.get("retry-after"))
+    }
+    const provider = providerLabel(this.provider)
+    return this.#transport.error(
+      "forbidden",
+      `${provider} took the key in ${this.#keyVariable ?? "its variable"}, and the key's app has ${this.#name} turned off. Turn ${this.#name} on in that app's network settings at ${provider}.`,
+      { reason: "network_off" },
+    )
   }
 
   #label(): string {

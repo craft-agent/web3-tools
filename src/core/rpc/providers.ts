@@ -42,6 +42,19 @@ const PROVIDER_LABELS: Readonly<Record<Provider, string>> = {
   public: "public endpoint",
 }
 
+/**
+ * What a provider's refusal says when it took the key and the key's app has the chain's network turned off. Only
+ * Alchemy turns networks on and off for an app.
+ */
+const NETWORK_OFF_MESSAGES: Partial<Readonly<Record<Provider, RegExp>>> = {
+  alchemy: /\bis not enabled for this app\b/i,
+}
+
+/** Whether `message`, a provider's own reason for refusing a call, says the key's app has the network turned off. */
+export function saysNetworkOff(provider: Provider, message: string): boolean {
+  return NETWORK_OFF_MESSAGES[provider]?.test(message) ?? false
+}
+
 /** The key of `variable` in `env`, trimmed; `undefined` when it is unset or blank. */
 export function keyFrom(env: Env, variable: string): string | undefined {
   const key = env[variable]?.trim()

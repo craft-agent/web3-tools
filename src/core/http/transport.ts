@@ -54,7 +54,10 @@ const HTTP_OK_MIN = 200
 const HTTP_REDIRECT_MIN = 300
 const HTTP_REDIRECT_MAX = 399
 const HTTP_UNAUTHENTICATED = 401
-const HTTP_FORBIDDEN = 403
+
+/** The status of a server that knows who asks and will not serve the request. */
+export const HTTP_FORBIDDEN = 403
+
 const HTTP_RATE_LIMITED = 429
 const OPAQUE_REDIRECT = "opaqueredirect"
 const DIGITS_PATTERN = /^\d+$/
