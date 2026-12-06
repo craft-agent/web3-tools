@@ -52,6 +52,8 @@ tools name it and read from the environment, never from an argument:
 | `ETHERSCAN_API_KEY`      | Adds Etherscan to the verified sources, for contracts Sourcify does not have                                                                                                                           |
 | `COINGECKO_DEMO_API_KEY` | Prices up to 100 tokens at once; without it a call prices at most three tokens and the rest are not read                                                                                               |
 
+An Alchemy key reaches only the networks turned on for its app. A call to a chain whose network is off fails as `forbidden` (`details.reason` `network_off`) and says to turn it on in the app's settings at Alchemy; the chain is not read through its public endpoint instead. A key Alchemy refuses is `unauthenticated`.
+
 Prices, on EVM chains and on Solana: Powered by CoinGecko ([https://www.coingecko.com/en/api](https://www.coingecko.com/en/api)).
 On Solana a token CoinGecko does not price is priced by Jupiter. A price is an
 estimate that carries its source (`CoinGecko` or `Jupiter`) and the time the

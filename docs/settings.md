@@ -46,7 +46,10 @@ Each chain is read through its public endpoint unless a provider's key is
 set: `ALCHEMY_API_KEY` for EVM chains and `HELIUS_API_KEY` for Solana.
 Codex forwards both with the settings' variables. HyperEVM, which a Hyperliquid
 withdrawal's fee and a deposit's opening fee are read from, is no chain a call can
-name; the same key serves it. Circle's Iris API, which a deposit's fee is quoted
+name; the same key serves it. An Alchemy key reaches only the networks turned
+on for its app: a call to a chain whose network is off fails and says so, and
+is not sent to the public endpoint instead, so turn on every chain to be used,
+HyperEVM for Hyperliquid's withdrawals and deposits among them. Circle's Iris API, which a deposit's fee is quoted
 by, takes no key and is reached through the package's HTTP client alone.
 
 `WEB3_TOOLS_GRANT_KEY` is a variable only, never a flag or a plugin
