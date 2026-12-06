@@ -8,6 +8,7 @@ import {
   evmProvider,
   providerLabel,
   providerSecrets,
+  saysNetworkOff,
   solanaEndpoint,
   solanaProvider,
 } from "./providers"
@@ -89,6 +90,15 @@ describe("provider helpers", () => {
     expect(providerLabel("alchemy")).toBe("Alchemy")
     expect(providerLabel("helius")).toBe("Helius")
     expect(providerLabel("public")).toBe("public endpoint")
+  })
+
+  test("saysNetworkOff reads Alchemy's reason for a network its app has turned off, and no other provider's", () => {
+    const reason = "ARB_SEPOLIA is not enabled for this app. Visit this page to enable the network: https://x.example"
+    expect(saysNetworkOff("alchemy", reason)).toBe(true)
+    expect(saysNetworkOff("alchemy", "Must be authenticated!")).toBe(false)
+    expect(saysNetworkOff("alchemy", "")).toBe(false)
+    expect(saysNetworkOff("helius", reason)).toBe(false)
+    expect(saysNetworkOff("public", reason)).toBe(false)
   })
 
   test("providerSecrets lists every key that is set, trimmed", () => {

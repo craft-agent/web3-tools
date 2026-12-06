@@ -117,6 +117,12 @@ selected where it serves the chain, with token and transfer indexes; otherwise
 calls use the public endpoint, which is rate-limited and has no indexes. A failed
 provider call is not retried elsewhere. No result or error shows an RPC URL or key.
 
+A key reaches only the networks turned on for its Alchemy app. A chain whose
+network is off fails as `forbidden` with `details.reason` `network_off`: the key
+is good, so tell the person to turn that network on in the app's settings at
+Alchemy, and do not ask for another key. `unauthenticated` is a key Alchemy
+refused.
+
 Fee models: `gas` (nothing beyond gas), `linea`, `op` (L1 data and operator
 fees), `mantle`, `scroll` (L1 data fee). `max_fee` covers all of it.
 

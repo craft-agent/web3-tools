@@ -645,6 +645,15 @@ and every entry point checks them the same way.
   "Reads"). All four are the names those providers' own tools read, so an
   environment set up for them works as it is, and all four are named in
   `toolVariables`.
+- **A key that is good and may not reach the chain is `forbidden`, not a
+  refused key.** Alchemy turns each network on or off for the app a key
+  belongs to, and answers a call to one that is off with HTTP 403 and its
+  reason. That is `forbidden` with `details.reason` `network_off`, and the
+  message says the key was taken and the network is to be turned on in the
+  app's settings. Called a refused key, it sends a person to replace a key
+  that works. The chain is not read through its public endpoint instead: which
+  endpoint answers is set by the key alone, never by what a call ran into. A
+  401, and a 403 that gives another reason or none, stay `unauthenticated`.
 - **A provider URL carries its key, so no URL is ever shown.** Errors name
   the chain and the provider only, and every string a client returns or
   throws has the provider keys masked.
