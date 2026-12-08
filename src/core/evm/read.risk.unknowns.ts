@@ -1,4 +1,5 @@
 import type { VerifiedLookup } from "./abi.sources.types"
+import { unaskedWords } from "./abi.sources.words"
 import type { ProxyInfo } from "./proxy"
 import type { Guess } from "./read.contract.guess"
 import { MAX_STATE, type StateReading } from "./read.contract.state"
@@ -35,14 +36,19 @@ export type UnknownsInput = {
   highAreas: readonly string[]
 }
 
+/**
+ * What a lookup leaves unknown: sources that failed; a part that is not verified beside one that is, whose functions
+ * are then not listed; and, where nothing is verified, a source that was not asked, which the code finding rests on.
+ */
 function lookupUnknown(subject: string, lookup: VerifiedLookup | null, verified: boolean): string[] {
   if (lookup?.status === "not_read") {
     const failures = lookup.failures.map(({ source, reason }) => `${source}: ${reason}`).join("; ")
     return [`the verified sources of the ${subject} could not be read (${failures})`]
   }
-  return lookup?.status === "unverified" && verified
-    ? [`the ${subject} is not verified: its functions are not listed`]
-    : []
+  if (lookup?.status !== "unverified") return []
+  const unasked = unaskedWords(lookup)
+  if (verified) return [`the ${subject} is not verified${unasked}: its functions are not listed`]
+  return unasked === "" ? [] : [`the ${subject} is not verified${unasked}`]
 }
 
 function proxyUnknowns({ proxy, beaconOwnerRead }: UnknownsInput): string[] {

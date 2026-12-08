@@ -1,3 +1,5 @@
+import type { UnverifiedLookup } from "./abi.sources.types"
+import { unaskedWords } from "./abi.sources.words"
 import type { Power, PowerClass } from "./contract.powers"
 import type { ProxyInfo } from "./proxy"
 import { BEACON_OWNER_ROLE, PROXY_ADMIN_ROLE, PROXY_ROLES } from "./read.risk.controllers"
@@ -30,14 +32,22 @@ function controllerOf(controllers: readonly Controller[], role: string): Control
   return controllers.find((controller) => controller.role === role)
 }
 
-/** The finding that unverified code is: what it can do is guessed from its selectors. */
-export function codeFinding(): Finding {
+/**
+ * The finding that unverified code is: what it can do is guessed from its selectors. `unasked` is the lookup of the
+ * code when a source was not asked about it: the finding then names where it looked and which source was not asked,
+ * and its confidence is medium, since that source may hold the code.
+ */
+export function codeFinding(unasked?: UnverifiedLookup): Finding {
+  const where = unasked === undefined ? "" : unaskedWords(unasked)
   return {
     severity: "high",
     area: "code",
-    finding: "the code that runs is not verified: what it can do is guessed from its selectors",
-    evidence: { verified: false },
-    confidence: "high",
+    finding: `the code that runs is not verified${where}: what it can do is guessed from its selectors`,
+    evidence:
+      unasked === undefined
+        ? { verified: false }
+        : { verified: false, checked: unasked.checked, unchecked: unasked.unchecked },
+    confidence: unasked === undefined ? "high" : "medium",
   }
 }
 

@@ -59,9 +59,9 @@ export type Outages = { failCodeOf?: readonly string[]; failCalls?: readonly num
 
 /**
  * A fake chain, the fake services and `risk`, a call of `web3_evm_read`'s `risk` method on `TOKEN_ADDRESS` unless
- * `token` is given, over a node with the `outages` given.
+ * `token` is given, over a node with the `outages` given; `env` is the environment its keys are read from.
  */
-export function setupRisk({ failCodeOf = [], failCalls = [] }: Outages = {}) {
+export function setupRisk({ failCodeOf = [], failCalls = [] }: Outages = {}, env: Record<string, string> = {}) {
   const fake = new FakeEvmChain(CHAIN)
   const services = new FakeServices()
   const failing = failCodeOf.map((address) => address.toLowerCase())
@@ -75,7 +75,7 @@ export function setupRisk({ failCodeOf = [], failCalls = [] }: Outages = {}) {
       (body.method === "eth_call" && failCalls.includes(calls))
     return down ? new Response("down", { status: 500 }) : fake.fetch(url, init)
   }
-  const tool = defineEvmRead({ fetch: services.fetch(wrapped), env: {} })
+  const tool = defineEvmRead({ fetch: services.fetch(wrapped), env })
   const risk = async (args: Record<string, unknown> = {}): Promise<RiskResult> =>
     (await invoke(tool, { method: "risk", chain: CHAIN, token: TOKEN_ADDRESS, ...args }, CTX)).risk!
   return { fake, services, risk }

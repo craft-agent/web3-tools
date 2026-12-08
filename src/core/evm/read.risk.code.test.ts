@@ -3,6 +3,7 @@ import { formatAmount } from "../amount"
 import { HOLDER_ADDRESS, IMPLEMENTATION_ADDRESS, TOKEN_ADDRESS } from "./abi.fixtures"
 import { resetVerifiedCache } from "./abi.sources"
 import { addStatic, dispatcherCode } from "./read.contract.fixtures"
+import { ALL_SOURCES_ENV } from "./read.fixtures"
 import {
   answerOf,
   getter,
@@ -35,7 +36,7 @@ beforeEach(resetVerifiedCache)
 
 describe("risk: the code", () => {
   test("unverified code is a high finding, its named powers are guesses, and what a node cannot say is unknown", async () => {
-    const { fake, services, risk } = setupRisk()
+    const { fake, services, risk } = setupRisk({}, ALL_SOURCES_ENV)
     addStatic(fake, TOKEN_ADDRESS, TOKEN_ANSWERS)
     fake.setCode(TOKEN_ADDRESS, dispatcherCode(MINT, "12345678"))
     services.signatures.add(`0x${MINT}`, "mint(address,uint256)")
