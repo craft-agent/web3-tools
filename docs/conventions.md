@@ -709,6 +709,18 @@ and every entry point checks them the same way.
   one may lag an upgrade by that long and its result says it came from the
   cache; a failed read is never kept. A Codama IDL is listed by name and never
   used to decode.
+- **A chain's own log of a native transfer is not a token's.** A chain with
+  EIP-7708 writes a log for each transfer of its native coin, shaped as an
+  ERC-20 `Transfer` and emitted from the system address
+  (`0xfffffffffffffffffffffffffffffffffffffffe`). Read as a token's, it lists
+  one transfer twice and names a token that does not exist. That address has
+  no code and no key, so nothing but the chain emits from it: the address
+  alone tells the log, on every chain, with no list of the chains that have
+  turned it on. No read lists such a log as a token transfer, counts its
+  emitter among the token contracts an address may hold, or looks the address
+  up as a contract; `transaction` keeps it among the receipt's logs, marked as
+  the chain's own. A read takes native transfers from where it took them
+  before, and what it does not read of them stays in `not_read`.
 - **Many values in one request.** Contract reads at one block go through
   Multicall3 (`aggregate3`, a failure allowed per call) where the chain table
   has it, else as single calls pinned to the same block. One request holds
