@@ -111,7 +111,9 @@ describe("decode of a legacy transaction", () => {
     expect(result.compute_budget).toEqual({
       unit_limit: 300_000,
       unit_price_micro_lamports: "1152921504606846976",
+      priority_fee_lamports: null,
       heap_bytes: null,
+      loaded_accounts_data_bytes: null,
     })
     expect(result.memos).toEqual([{ text: "hello" }])
     expect(result.instructions.map(({ name }) => name)).toEqual([
@@ -131,6 +133,30 @@ describe("decode of a legacy transaction", () => {
     ])
     expect(result.instructions[4].accounts).toEqual([{ address: PAYER, role: "signer", signer: true, writable: true }])
     expect(result.instructions[0].program.name).toBe("Compute Budget Program")
+  })
+
+  test("reads the loaded accounts data size limit, and notes one set twice", async () => {
+    const setLimit = (bytes: number): SolanaInstruction => ({
+      programId: SOLANA_PROGRAMS.computeBudgetProgram,
+      accounts: [],
+      data: Uint8Array.of(4, ...w.u32(bytes)),
+    })
+
+    const once = await decode(cluster, { transaction: unsigned([setLimit(65_536)]) })
+    expect(once.compute_budget).toEqual({
+      unit_limit: null,
+      unit_price_micro_lamports: null,
+      priority_fee_lamports: null,
+      heap_bytes: null,
+      loaded_accounts_data_bytes: 65_536,
+    })
+    expect(once.not_read).toEqual([])
+
+    const twice = await decode(cluster, { transaction: unsigned([setLimit(65_536), setLimit(1)]) })
+    expect(twice.compute_budget?.loaded_accounts_data_bytes).toBe(65_536)
+    expect(twice.not_read).toEqual([
+      "The transaction sets the loaded accounts data size limit more than once; the cluster rejects that.",
+    ])
   })
 
   test("carries a warning on an approval that hands a delegate the tokens", async () => {

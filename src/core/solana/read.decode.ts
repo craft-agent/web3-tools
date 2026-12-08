@@ -1,4 +1,4 @@
-import { SOLANA_PROGRAMS, solanaChain, type SolanaChain } from "../chains/solana"
+import { solanaChain, type SolanaChain } from "../chains/solana"
 import { ToolError } from "../errors"
 import { solanaClient, type RpcDeps } from "../rpc/client"
 import type { ToolContext } from "../tool"
@@ -6,6 +6,7 @@ import { decodeKnown, MEMO_PROGRAMS, PROGRAM_NAMES, type KnownDecoding } from ".
 import type { IdlLookup } from "./idl.types"
 import { resolveKeys, type ResolvedKey, type TableOutcome } from "./lookup"
 import type { DecodedMessage } from "./message.decode"
+import { budgetOf } from "./read.budget"
 import { describeInstruction, type InstructionInput } from "./read.decode.instruction"
 import { subjectOf, type DecodeArgs, type DecodeSubject } from "./read.decode.input"
 import { readChainFacts, type ChainFacts } from "./read.decode.reads"
@@ -67,45 +68,6 @@ export function memoOf(known: KnownDecoding | undefined): Memo | undefined {
     text: String(known.args.text),
     ...(known.args.invalid_utf8 === true ? { invalid_utf8: true } : {}),
     ...(cut === undefined ? {} : { truncated_from: cut.truncated_from }),
-  }
-}
-
-/**
- * What the Compute Budget instructions set, from all the instructions: the first of each kind, and a note for each
- * kind set twice (the cluster rejects that). `null` when there are none.
- */
-export function budgetOf(
-  raw: readonly RawInstruction[],
-  knowns: readonly (KnownDecoding | undefined)[],
-): { budget: DecodeResult["compute_budget"]; notes: string[] } {
-  const budget = {
-    unit_limit: null as number | null,
-    unit_price_micro_lamports: null as string | null,
-    heap_bytes: null as number | null,
-  }
-  const twice = new Set<string>()
-  let found = false
-  raw.forEach(({ program }, index) => {
-    const known = knowns[index]
-    if (program !== SOLANA_PROGRAMS.computeBudgetProgram || known?.args == null) return
-    found = true
-    if (known.name === "SetComputeUnitLimit") {
-      if (budget.unit_limit === null) budget.unit_limit = Number(known.args.units)
-      else twice.add("the compute unit limit")
-    }
-    if (known.name === "SetComputeUnitPrice") {
-      if (budget.unit_price_micro_lamports === null)
-        budget.unit_price_micro_lamports = String(known.args.micro_lamports)
-      else twice.add("the compute unit price")
-    }
-    if (known.name === "RequestHeapFrame") {
-      if (budget.heap_bytes === null) budget.heap_bytes = Number(known.args.bytes)
-      else twice.add("the heap size")
-    }
-  })
-  return {
-    budget: found ? budget : null,
-    notes: [...twice].map((what) => `The transaction sets ${what} more than once; the cluster rejects that.`),
   }
 }
 

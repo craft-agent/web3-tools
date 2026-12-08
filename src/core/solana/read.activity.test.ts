@@ -65,6 +65,17 @@ describe("activity without a Helius key: what a transaction did to the address",
     })
   })
 
+  test("a version 1 transaction is listed with its details, read in full from its record", async () => {
+    const { cluster, read, detailRequests } = setup()
+    cluster.addTransaction(sentBy(1, { lamports: 1_000_000_000n, version: "1" }))
+
+    const { items, details_not_read } = await read()
+
+    expect(items).toMatchObject([{ signature: signatureText(1), fee: "0.000005 SOL", sol_change: "-1.000005 SOL" }])
+    expect(details_not_read).toBe(0)
+    expect(detailRequests()).toHaveLength(1)
+  })
+
   test("a failed transaction says so and still shows the fee it spent", async () => {
     const { cluster, read } = setup()
     cluster.addTransaction(sentBy(1, { err: { InstructionError: [0, "InvalidAccountData"] } }))

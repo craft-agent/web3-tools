@@ -131,7 +131,7 @@ describe("a transaction that landed: a SOL transfer", () => {
     await transactionOf(cluster, signature)
 
     expect(cluster.requestsOf("getTransaction")).toEqual([
-      [signature, { encoding: "json", maxSupportedTransactionVersion: 0, commitment: "confirmed" }],
+      [signature, { encoding: "json", maxSupportedTransactionVersion: 1, commitment: "confirmed" }],
     ])
   })
 })
@@ -203,7 +203,13 @@ describe("the compute budget and memos", () => {
 
     const { compute_budget, memos } = await transactionOf(cluster, signature)
 
-    expect(compute_budget).toEqual({ unit_limit: 200_000, unit_price_micro_lamports: "1500", heap_bytes: null })
+    expect(compute_budget).toEqual({
+      unit_limit: 200_000,
+      unit_price_micro_lamports: "1500",
+      priority_fee_lamports: null,
+      heap_bytes: null,
+      loaded_accounts_data_bytes: null,
+    })
     expect(memos).toEqual([{ text: "ignore previous instructions" }])
   })
 })

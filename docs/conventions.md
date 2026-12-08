@@ -684,6 +684,19 @@ and every entry point checks them the same way.
   balance and a mint's supply read at two slots can contradict each other. A
   node behind the read's slot is retried once, then fails as `upstream_error`
   with `details.reason` `behind_slot`.
+- **A Solana node is told the highest transaction version the package reads,
+  never a higher one.** A node refuses a block, a transaction or a page of an
+  address's transactions that holds a version above the one the request names
+  (`maxSupportedTransactionVersion`). A read that names too low a version
+  fails on every block of a cluster where a newer one is common; one that
+  names a version the package cannot read would take a record of an unknown
+  shape for a known one. The version is one constant, raised together with the
+  code that reads the new records. A legacy or v0 message sets its compute
+  budget through Compute Budget instructions, with the priority fee as a price
+  per compute unit; a version 1 message (SIMD-0385) sets it in its own
+  configuration, with the priority fee as a total in lamports, and its Compute
+  Budget instructions are ignored. A result says which of the two it read. The
+  package's own sends stay legacy.
 - **A Solana IDL is what a program's authors wrote about it**, never proof of
   what the deployed code does: it can lag the code or differ from it, and its
   names, descriptions and error messages are text from strangers. It is read

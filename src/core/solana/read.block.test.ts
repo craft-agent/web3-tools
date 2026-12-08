@@ -34,12 +34,29 @@ async function block(args: Record<string, unknown> = {}): Promise<BlockResult> {
   return result
 }
 
-type Called = { fill: number; programs: string[]; fee?: bigint; signatures?: number; err?: unknown; units?: number }
+type Called = {
+  fill: number
+  programs: string[]
+  fee?: bigint
+  signatures?: number
+  err?: unknown
+  units?: number
+  version?: "legacy" | "0" | "1"
+}
 
 /** A transaction of the block of {@link SLOT} that calls each of `programs` once, which pays `fee` for `signatures` signatures. */
-function transaction({ fill, programs, fee = 5000n, signatures = 1, err, units = 100 }: Called): FakeTransactionInit {
+function transaction({
+  fill,
+  programs,
+  fee = 5000n,
+  signatures = 1,
+  err,
+  units = 100,
+  version,
+}: Called): FakeTransactionInit {
   const landed = landedTransaction({
     signature: signatureText(fill),
+    version,
     keys: [testAddress(80 + fill), ...programs],
     readonlyUnsigned: programs.length,
     instructions: programs.map((_, index) => instruction(index + 1, [0])),
@@ -87,6 +104,15 @@ describe("block: what a block holds", () => {
 
     expect(fees).toEqual({ total: "0.000032 SOL", base: "0.00003 SOL", priority: "0.000002 SOL" })
     expect(compute_units).toBe(2100 * 2 + 300 + 50 + 450)
+  })
+
+  test("reads a block that holds a version 1 transaction, its fee beyond the signatures counting as priority fee", async () => {
+    cluster.addTransaction(transaction({ fill: 1, programs: [SYSTEM], fee: 5101n, version: "1" }))
+
+    const { transactions, fees } = await block({ slot: 1990 })
+
+    expect(transactions).toEqual({ total: 1, vote: 0, non_vote: 1, failed: 0 })
+    expect(fees).toEqual({ total: "0.000005101 SOL", base: "0.000005 SOL", priority: "0.000000101 SOL" })
   })
 
   test("names the leader and its fee reward, and no other kind of reward", async () => {
@@ -175,7 +201,7 @@ describe("block: which slot", () => {
           encoding: "json",
           transactionDetails: "full",
           rewards: true,
-          maxSupportedTransactionVersion: 0,
+          maxSupportedTransactionVersion: 1,
           commitment: "confirmed",
         },
       ],

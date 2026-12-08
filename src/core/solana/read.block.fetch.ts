@@ -2,7 +2,7 @@ import { z } from "zod"
 import { ToolError } from "../errors"
 import { RpcRefusal, type JsonRpcClient } from "../rpc/client"
 import { HELIUS_KEY_VARIABLE } from "../rpc/providers"
-import { COMMITMENT, readAnswer, wholeNumber } from "./reads"
+import { COMMITMENT, MAX_TRANSACTION_VERSION, readAnswer, wholeNumber } from "./reads"
 
 /**
  * The JSON-RPC codes a node answers `getBlock` with for a slot it holds no block of: one its ledger cleaned up, and
@@ -21,7 +21,7 @@ const BLOCK_CONFIG = {
   encoding: "json",
   transactionDetails: "full",
   rewards: true,
-  maxSupportedTransactionVersion: 0,
+  maxSupportedTransactionVersion: MAX_TRANSACTION_VERSION,
   ...COMMITMENT,
 } as const
 

@@ -9,6 +9,9 @@ import { SOLANA_ADDRESS_BYTES } from "./address"
 /** The commitment every read is made at. */
 export const COMMITMENT = { commitment: "confirmed" } as const
 
+/** The highest transaction version a read asks a node for: the highest whose records the package reads (1, SIMD-0385). A node refuses a record of a higher one, which is how an unknown shape is never read as a known one. */
+export const MAX_TRANSACTION_VERSION = 1
+
 /** The size of a nonce account: the System program owns it, and SOL sent to it is not spendable. */
 const NONCE_ACCOUNT_BYTES = 80
 

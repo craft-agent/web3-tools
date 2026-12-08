@@ -10,7 +10,7 @@ import { activityItem, listedFrom, signatureOf, type ListedTransaction } from ".
 import { DEFAULT_LIMIT, MAX_LIMIT, type ActivityItem, type ActivityResult } from "./read.activity.schema"
 import { failureReason, isFailedRead } from "./read.failure"
 import { fetchTransaction, rawTransactionSchema, type RawTransaction } from "./read.transaction.raw"
-import { COMMITMENT, readAnswer, unreadable, wholeNumber } from "./reads"
+import { COMMITMENT, MAX_TRANSACTION_VERSION, readAnswer, unreadable, wholeNumber } from "./reads"
 
 /** The most transactions of one page that are read in full without Helius: each is a request of a rate-limited endpoint, made one after another. */
 export const MAX_DETAILED = 20
@@ -59,7 +59,7 @@ async function heliusPage(
   const config = {
     transactionDetails: "full",
     encoding: "json",
-    maxSupportedTransactionVersion: 0,
+    maxSupportedTransactionVersion: MAX_TRANSACTION_VERSION,
     sortOrder: "desc",
     limit,
     filters: { tokenAccounts: "balanceChanged" },

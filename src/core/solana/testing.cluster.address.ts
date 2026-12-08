@@ -2,7 +2,7 @@ import { isPlainObject } from "../rpc/mask"
 import type { FakeRpcAnswer } from "../rpc/testing"
 import { MEMO_PROGRAMS } from "./decode.known"
 import { invalidParams } from "./testing.cluster.answers"
-import { blockTimeAt, recordJson, type FakeTransactionInit } from "./testing.cluster.history"
+import { blockTimeAt, recordJson, unsupportedVersionRefusal, type FakeTransactionInit } from "./testing.cluster.history"
 
 /** An asset Helius's index lists for an owner. */
 export type FakeAsset = {
@@ -108,6 +108,8 @@ export function transactionsForAddress(
   const all = involving(history, String(address), true)
   const start = positionOf(options.paginationToken)
   const page = all.slice(start, start + limitOf(options))
+  const refusal = unsupportedVersionRefusal(page, options)
+  if (refusal !== undefined) return refusal
   const next = all[start + page.length]
   return {
     result: {

@@ -7,7 +7,7 @@ import { CTX } from "./read.decode.fixtures"
 import type { transactionSchema } from "./read.transaction"
 import type { TransactionDetail } from "./read.transaction.schema"
 import { testAddress } from "./testing"
-import type { FakeSolanaCluster, FakeTransactionInit, FakeTransactionMeta } from "./testing.cluster"
+import type { FakeLandedMessage, FakeSolanaCluster, FakeTransactionInit, FakeTransactionMeta } from "./testing.cluster"
 import type { z } from "zod"
 
 /** The wallet that signs and pays in the transactions of these tests. */
@@ -37,7 +37,9 @@ export type LandedParts = {
   keys: readonly string[]
   /** How many of the last `keys` are read only; none by default. */
   readonlyUnsigned?: number
-  version?: "legacy" | "0"
+  version?: FakeLandedMessage["version"]
+  /** A version 1 message's own configuration; see {@link FakeLandedMessage}. */
+  config?: FakeLandedMessage["config"]
   instructions: readonly MessageInstruction[]
   /** Replaces what the transaction records: by default a fee of 5000, no change of balance and 150 compute units. */
   meta?: Partial<FakeTransactionMeta>
@@ -45,7 +47,7 @@ export type LandedParts = {
 
 /** A transaction that landed in {@link LANDED_SLOT}, signed by the first of its keys alone. */
 export function landedTransaction(parts: LandedParts): FakeTransactionInit {
-  const { signature, keys, version = "legacy", instructions, meta } = parts
+  const { signature, keys, version = "legacy", config, instructions, meta } = parts
   const loaded = meta?.loadedAddresses
   const count = keys.length + (loaded?.writable.length ?? 0) + (loaded?.readonly.length ?? 0)
   const balances = Array.from({ length: count }, () => 1_000_000n)
@@ -54,6 +56,7 @@ export function landedTransaction(parts: LandedParts): FakeTransactionInit {
     slot: LANDED_SLOT,
     message: {
       version,
+      config,
       header: { requiredSignatures: 1, readonlySigned: 0, readonlyUnsigned: parts.readonlyUnsigned ?? 0 },
       staticKeys: keys,
       recentBlockhash: hashOf(4),
