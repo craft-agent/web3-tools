@@ -51,6 +51,12 @@ export const MULTICALL3_ZKSYNC_ADDRESS = "0xF9cda624FBC7e059355ce98a31693d299FAC
 /** Uniswap's Permit2, deployed by CREATE2 at the same address on every chain of the table. */
 export const PERMIT2_ADDRESS = "0x000000000022D473030F116dDEE9F6B43aC78BA3"
 
+/**
+ * The system address, from which a chain with EIP-7708 emits its own log of each native transfer, shaped as an
+ * ERC-20 `Transfer`. It has no code and no key, so nothing but the chain emits from it, on any chain.
+ */
+export const NATIVE_TRANSFER_LOG_ADDRESS = "0xffffFFFfFFffffffffffffffFfFFFfffFFFfFFfE"
+
 /** Celo's native coin as an ERC-20 (`GoldToken`), at the same address on mainnet and Celo Sepolia. */
 const CELO_AS_ERC20 = "0x471EcE3750Da237f93B8E339c536989b8978a438"
 

@@ -1,7 +1,16 @@
 import { describe, expect, test } from "bun:test"
+import { NATIVE_TRANSFER_LOG_ADDRESS } from "../chains/evm"
 import { ADMIN_ADDRESS, TOKEN_ADDRESS } from "./abi.fixtures"
 import { decodeCursor, encodeCursor } from "./read.activity.cursor"
-import { erc721TransferLog, setupRead, TOPICS, transferBatchLog, transferLog, transferSingleLog } from "./read.fixtures"
+import {
+  erc721TransferLog,
+  nativeTransferLog,
+  setupRead,
+  TOPICS,
+  transferBatchLog,
+  transferLog,
+  transferSingleLog,
+} from "./read.fixtures"
 import { INDEXED_ENV, OWNER } from "./read.portfolio.fixtures"
 
 const NFT = "0x1111111111111111111111111111111111111111"
@@ -83,6 +92,33 @@ describe("activity: from the Transfer logs", () => {
       [batches, null, topic],
       [batches, null, null, topic],
     ])
+  })
+
+  test("a chain's own log of a native transfer is left out, uncounted and unlabelled; a token's transfer beside it is listed", async () => {
+    const { fake, read } = setup()
+    fake.addErc20(TOKEN_ADDRESS, { symbol: "USDT", decimals: 6 })
+    fake.addLog(90, nativeTransferLog(ADMIN_ADDRESS, OWNER, 10n ** 18n))
+    fake.addLog(90, nativeTransferLog(OWNER, ADMIN_ADDRESS, 10n ** 18n))
+    fake.addLog(90, transferLog(TOKEN_ADDRESS, ADMIN_ADDRESS, OWNER, 2_500_000n))
+
+    const result = await read()
+
+    expect(result.items.map((item) => [item.category, item.asset.address])).toEqual([["erc20", TOKEN_ADDRESS]])
+    expect(result.not_read).toEqual(["native_transfers", "internal_transfers", "block_times"])
+    expect(JSON.stringify(fake.requestsOf("eth_call")).toLowerCase()).not.toContain(
+      NATIVE_TRANSFER_LOG_ADDRESS.slice(2).toLowerCase(),
+    )
+  })
+
+  test("with only a chain's own log of a native transfer, nothing is listed and no token is asked", async () => {
+    const { fake, read } = setup()
+    fake.addLog(90, nativeTransferLog(ADMIN_ADDRESS, OWNER, 1n))
+
+    const result = await read()
+
+    expect(result.items).toEqual([])
+    expect(result.not_read).toEqual(["native_transfers", "internal_transfers", "block_times"])
+    expect(fake.requestsOf("eth_call")).toHaveLength(0)
   })
 
   test("a transfer to oneself is listed once, as self", async () => {

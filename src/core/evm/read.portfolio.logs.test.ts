@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, test } from "bun:test"
 import { resetPriceCache } from "../prices/cache"
-import { erc721TransferLog, transferLog } from "./read.fixtures"
+import { NATIVE_TRANSFER_LOG_ADDRESS } from "../chains/evm"
+import { erc721TransferLog, nativeTransferLog, transferLog } from "./read.fixtures"
 import { fund, MAJOR, OWNER, PUBLIC_ENV, SPAM, STABLE, UNLISTED, setupPortfolio } from "./read.portfolio.fixtures"
 import { HARDHAT_ADDRESS_1 } from "./testing.sign"
 
@@ -33,6 +34,22 @@ describe("portfolio: from the Transfer logs", () => {
     expect(result.not_read).toEqual(["nfts"])
     expect(fake.requestsOf("alchemy_getTokenBalances")).toHaveLength(0)
     expect(fake.requestsOf("eth_getLogs")).toHaveLength(10)
+  })
+
+  test("a chain's own log of a native transfer is no token: it is not a candidate and balanceOf is not asked of it", async () => {
+    const { fake, services, read } = setup()
+    fund(fake, services)
+    fake.addLog(199_990, nativeTransferLog(HARDHAT_ADDRESS_1, OWNER, 1n))
+    fake.addLog(199_995, transferLog(MAJOR, HARDHAT_ADDRESS_1, OWNER, 1n))
+    fake.blockNumber = 200_000n
+
+    const result = await read({})
+
+    expect(result.tokens.map((token) => token.address)).toEqual([MAJOR])
+    expect(result.not_read).toEqual(["nfts"])
+    expect(JSON.stringify(fake.requests).toLowerCase()).not.toContain(
+      NATIVE_TRANSFER_LOG_ADDRESS.slice(2).toLowerCase(),
+    )
   })
 
   test("the scan is pinned to the block: its range ends there and every balance is read there", async () => {

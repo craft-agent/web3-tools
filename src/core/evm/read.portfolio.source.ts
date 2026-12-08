@@ -4,6 +4,7 @@ import { addressWord } from "./abi"
 import type { PinnedBlock } from "./block"
 import { parseEvmAddress } from "./address"
 import { scanLogs, type ScanCoverage } from "./logs.scan"
+import { isNativeLogEmitter } from "./native.log"
 import { hasIndex, indexedTokens, MAX_INDEXED_TOKENS } from "./read.alchemy"
 import { ERC20_TOPICS, EVENT_TOPICS } from "./read.topics"
 
@@ -13,7 +14,10 @@ export type PortfolioSource = "alchemy_index" | "transfer_logs"
 /** The token contracts an address may hold, where they came from, and what that search did not cover. */
 export type Candidates = {
   source: PortfolioSource
-  /** Distinct, in checksum case, at most 500, and never the native coin's own ERC-20 form. */
+  /**
+   * Distinct, in checksum case, at most 500, and never the native coin's own ERC-20 form nor the system address a chain
+   * logs native transfers from.
+   */
   contracts: string[]
   /** More contracts were found than the 500 kept. */
   more: boolean
@@ -23,7 +27,7 @@ export type Candidates = {
 
 function withoutNative(chain: EvmChain, contracts: Iterable<string>): string[] {
   const native = chain.nativeToken?.toLowerCase()
-  return [...new Set(contracts)].filter((address) => address.toLowerCase() !== native)
+  return [...new Set(contracts)].filter((address) => address.toLowerCase() !== native && !isNativeLogEmitter(address))
 }
 
 /**

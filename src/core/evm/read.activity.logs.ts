@@ -3,6 +3,7 @@ import type { JsonRpcClient } from "../rpc/client"
 import { addressWord } from "./abi"
 import { parseEvmAddress } from "./address"
 import { byNewestLog, mergeCoverage, scanLogs, type LogFilter, type ScanCoverage, type ScannedLog } from "./logs.scan"
+import { isNativeTransferLog } from "./native.log"
 import { amountOf, directionOf, isPoisoning } from "./read.activity.items"
 import type { ActivityItem } from "./read.activity.schema"
 import { EVENT_TOPICS } from "./read.topics"
@@ -134,8 +135,9 @@ function labelled(transfer: Transfer, labels: ReadonlyMap<string, TokenLabel>): 
  * A page of an address's transfers from the Transfer logs of `WINDOW_BLOCKS` blocks ending at `to`, newest first:
  * ERC-20 and ERC-721 `Transfer` and ERC-1155 `TransferSingle` and `TransferBatch`, each a scan of at most 24 requests
  * that stops when it has `limit` logs. The page is cut on a block boundary at `limit`, and what lies below the newest
- * block every scan read down to is left for the next page. Native and internal transfers are not logs, and block
- * times are not read; the symbols and decimals of the first 15 tokens are read at the latest block.
+ * block every scan read down to is left for the next page. A chain's own log of a native transfer is left out, not
+ * read as a token's. Native and internal transfers are not read from logs, and block times are not read; the symbols
+ * and decimals of the first 15 tokens are read at the latest block.
  */
 export async function logActivity(
   client: JsonRpcClient,
@@ -148,7 +150,7 @@ export async function logActivity(
   const scans = await Promise.all(filtersOf(owner).map((filter) => scanLogs(client, filter, range, { want: limit })))
   const coverage = mergeCoverage(scans.map((scan) => scan.coverage))
   const floor = readFloor(coverage, range.from)
-  const eligible = mergedLogs(scans).filter((log) => log.block >= floor)
+  const eligible = mergedLogs(scans).filter((log) => log.block >= floor && !isNativeTransferLog(log))
   const { transfers, undecoded } = transfersOf(eligible, owner)
   const clean = transfers.filter((transfer) => !isPoisoning(transfer.item))
   const { listed, nextTo, omitted } = cut(clean, limit, floor)

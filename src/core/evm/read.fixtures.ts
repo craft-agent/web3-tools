@@ -1,3 +1,4 @@
+import { NATIVE_TRANSFER_LOG_ADDRESS } from "../chains/evm"
 import { ETHERSCAN_KEY_VARIABLE } from "../rpc/providers"
 import { invoke } from "../tool"
 import { addressWord, word } from "./abi"
@@ -34,6 +35,11 @@ export function setupRead(chain = "ethereum", env: Record<string, string> = {}) 
 /** An ERC-20 `Transfer` log. */
 export function transferLog(token: string, from: string, to: string, amount: bigint): FakeLog {
   return { address: token, topics: [TOPICS.transfer, topicOf(from), topicOf(to)], data: `0x${word(amount)}` }
+}
+
+/** A chain's own log of a native transfer (EIP-7708): an ERC-20 `Transfer` from the system address. */
+export function nativeTransferLog(from: string, to: string, amount: bigint): FakeLog {
+  return transferLog(NATIVE_TRANSFER_LOG_ADDRESS, from, to, amount)
 }
 
 /** An ERC-721 `Transfer` log: the token id is a topic. */
