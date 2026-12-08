@@ -707,6 +707,15 @@ and every entry point checks them the same way.
   internal transfers, state not read. A failed lookup is never read as a
   negative answer ("unverified", "no price", "no approvals"): a result that
   is silent about a failure reads as an answer.
+- **A source that was not asked said nothing.** Verified sources are read from
+  Sourcify, and from Etherscan only when its key is set. Without the key, "not
+  verified" is Sourcify's answer alone, and many contracts are verified on
+  Etherscan only. So every sentence that says a contract is not verified names
+  where it looked and which source was not asked, with why: "not verified on
+  Sourcify, and Etherscan was not asked (no ETHERSCAN_API_KEY)". The bare
+  words are kept for a lookup that asked every source. In `risk`, code no
+  source verified is still the `high` finding, at `medium` confidence while a
+  source was not asked, and the unknowns say so.
 - **Outside services go through one HTTP client**: CoinGecko and Jupiter
   (prices), Sourcify and Etherscan (verified sources) and the Hyperliquid
   venue. The client has a GET and a JSON POST, and both have the RPC client's

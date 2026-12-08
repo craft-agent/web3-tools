@@ -1,5 +1,6 @@
 import { ToolError } from "../errors"
 import { canonicalSignature, parseSignature } from "./abi.signature"
+import { firstUnasked, unaskedWords } from "./abi.sources.words"
 import type { AbiItem } from "./abi.types"
 import type { ResolvedAbi } from "./proxy"
 
@@ -26,12 +27,15 @@ export function functionFromSignature(text: string): AbiItem {
   return item
 }
 
-/** Why a bare name cannot be looked up: no ABI is verified, or the sources could not be read. */
+/** Why a bare name cannot be looked up: no ABI is verified (and which source was not asked), or the sources could not be read. */
 function noAbiReason({ contract, implementation }: ResolvedAbi): string {
   const failures = [contract, implementation].flatMap((lookup) =>
     lookup?.status === "not_read" ? lookup.failures : [],
   )
-  if (failures.length === 0) return "the contract has no verified ABI"
+  if (failures.length === 0) {
+    const unasked = firstUnasked([contract, implementation])
+    return `the contract has no verified ABI${unasked === undefined ? "" : unaskedWords(unasked)}`
+  }
   return `the verified sources could not be read (${failures.map(({ source, reason }) => `${source}: ${reason}`).join("; ")})`
 }
 

@@ -52,6 +52,10 @@ metadata:
   poisoning are counted, not listed.
 - **Verified sources** come from Sourcify; `ETHERSCAN_API_KEY` adds Etherscan
   for contracts Sourcify lacks. A proxy's ABI is merged with its implementation's.
+  Without the key, "not verified" is Sourcify's answer alone, and the result
+  says so (`not verified on Sourcify, and Etherscan was not asked`): report it
+  in those words, never as an unverified contract, since many contracts are
+  verified on Etherscan only.
 - **Prices are CoinGecko estimates**, shown with the time CoinGecko gives, and a
   testnet has none. Without `COINGECKO_DEMO_API_KEY` at most three tokens are
   priced in a call; the rest are `not_read`. A `price` search by symbol returns
@@ -63,7 +67,8 @@ metadata:
   confidence; controllers are named with what they are (a key, a multisig with its
   threshold, a timelock with its delay, a contract, or nobody); `unknowns` lists
   what was not read. Unverified code is itself a high finding and its named
-  powers are low confidence. An EVM node lists no holders, so concentration is
+  powers are low confidence; while Etherscan was not asked, that finding is
+  medium confidence and says so. An EVM node lists no holders, so concentration is
   unknown, and nothing is simulated, so whether it can be sold is too. Report
   the findings with their confidence and the unknowns, never as a verdict.
 

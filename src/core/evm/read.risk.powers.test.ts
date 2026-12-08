@@ -2,6 +2,7 @@ import { beforeEach, describe, expect, test } from "bun:test"
 import { TOKEN_ADDRESS } from "./abi.fixtures"
 import { resetVerifiedCache } from "./abi.sources"
 import { addStatic, dispatcherCode } from "./read.contract.fixtures"
+import { ALL_SOURCES_ENV } from "./read.fixtures"
 import { answerOf, getter, setupRisk, TOKEN_ANSWERS, TOKEN_GETTERS, write } from "./read.risk.fixtures"
 import { SEVERITIES } from "./read.risk.schema"
 import { selectorOf } from "./testing.contracts"
@@ -89,7 +90,7 @@ describe("risk: powers", () => {
   test("guessed names are low confidence, whatever their class", async () => {
     const mint = selectorOf("mint(address,uint256)")
     const setTax = selectorOf("setTax(uint256)")
-    const { fake, services, risk } = setupRisk()
+    const { fake, services, risk } = setupRisk({}, ALL_SOURCES_ENV)
     addStatic(fake, TOKEN_ADDRESS, TOKEN_ANSWERS)
     fake.setCode(TOKEN_ADDRESS, dispatcherCode(mint, setTax))
     services.signatures.add(`0x${mint}`, "mint(address,uint256)").add(`0x${setTax}`, "setTax(uint256)")

@@ -1,3 +1,4 @@
+import { ETHERSCAN_KEY_VARIABLE } from "../rpc/providers"
 import { invoke } from "../tool"
 import { addressWord, word } from "./abi"
 import { defineEvmRead } from "./read"
@@ -6,6 +7,9 @@ import { FakeServices } from "./testing.services"
 
 /** The call context of the read tests. */
 export const CTX = { cwd: process.cwd() }
+
+/** An environment in which every verified source is asked: Etherscan needs its variable set. */
+export const ALL_SOURCES_ENV = { [ETHERSCAN_KEY_VARIABLE]: "etherscan-test" }
 
 /** The first topic of each event the logs below are. */
 export const TOPICS = {

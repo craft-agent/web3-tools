@@ -4,6 +4,7 @@ import type { RpcDeps, JsonRpcClient } from "../rpc/client"
 import type { ToolContext } from "../tool"
 import { decodeResult } from "./abi.codec"
 import { itemSelector, parseSignature } from "./abi.signature"
+import { firstUnasked } from "./abi.sources.words"
 import type { BlockArg, PinnedBlock } from "./block"
 import { classifyPowers } from "./contract.powers"
 import type { ProxyInfo } from "./proxy"
@@ -104,7 +105,7 @@ export async function readRisk(args: RiskArgs, ctx: ToolContext, deps: RpcDeps):
   const power = powerFindings(powers, proxy, reading.state)
   const fromProxy = proxyFindings(proxy, held.controllers)
   const findings = sortFindings([
-    ...(unverified ? [codeFinding()] : []),
+    ...(unverified ? [codeFinding(firstUnasked([resolved.implementation, resolved.contract]))] : []),
     ...fromProxy,
     ...power,
     ...renouncedFindings(reading.state, proxy, held.controllers),
