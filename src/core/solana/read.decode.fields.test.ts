@@ -126,7 +126,9 @@ describe("what decode refuses", () => {
   test("names what is wrong with input that is no transaction or no data, and makes no request for it", async () => {
     expect(await refusal({ chain: "solana", transaction: "" })).toContain("that is not empty")
     expect(await refusal({ chain: "solana", transaction: "hello!" })).toContain("base64 or base58")
-    expect(await refusal({ chain: "solana", transaction: "A".repeat(2000) })).toContain("is not a transaction")
+    expect(await refusal({ chain: "solana", transaction: "A".repeat(5701) })).toContain(
+      "at most 4096 bytes: it is not a transaction",
+    )
     expect(await refusal({ chain: "solana", transaction: asBase64(new Uint8Array(1233)) })).toContain("1233 bytes")
     expect(await refusal({ chain: "solana", transaction: asBase64(Uint8Array.of(1, 2, 3, 4, 5)) })).toContain(
       "not a message (",

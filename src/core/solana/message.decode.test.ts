@@ -3,7 +3,8 @@ import { base64 } from "@scure/base"
 import { SOLANA_PROGRAMS } from "../chains/solana"
 import { isToolError } from "../errors"
 import { compileLegacyMessage, MAX_TRANSACTION_BYTES } from "./message"
-import { decodeMessage, decodeSerialized, decodeTransaction } from "./message.decode"
+import { decodeMessage, decodeTransaction } from "./message.decode"
+import { decodeSerialized } from "./message.decode.serialized"
 import { hashOf, messageBytes, signatureOf, transactionBytes, type MessageParts } from "./message.decode.fixtures"
 import { testAddress, TRANSFER_MESSAGE, TRANSFER_SIGNED_BYTES, TRANSFER_VECTOR } from "./testing"
 
@@ -48,6 +49,7 @@ describe("decodeMessage", () => {
         { programIndex: 2, accountIndexes: [0, 1], data: Uint8Array.of(2, 0, 0, 0, 49, 0, 0, 0, 0, 0, 0, 0) },
       ],
       lookups: [],
+      config: null,
     })
   })
 
@@ -62,8 +64,8 @@ describe("decodeMessage", () => {
 
   test("refuses a version other than legacy and 0", () => {
     const bytes = messageBytes(V0_PARTS)
-    bytes[0] = 0x81
-    expect(refusal(() => decodeMessage(bytes))).toContain("version 1")
+    bytes[0] = 0x82
+    expect(refusal(() => decodeMessage(bytes))).toContain("version 2")
   })
 
   test("refuses a message that ends early, one with bytes after its last field and a count that is not compact", () => {
@@ -174,6 +176,7 @@ describe("decodeSerialized", () => {
     expect(refusal(() => decodeSerialized(new Uint8Array()))).toContain("empty")
     expect(refusal(() => decodeSerialized(new Uint8Array(MAX_TRANSACTION_BYTES + 1)))).toContain("is not one")
     expect(refusal(() => decodeSerialized(new Uint8Array(MAX_TRANSACTION_BYTES + 1)))).toContain("1233 bytes")
+    expect(refusal(() => decodeSerialized(new Uint8Array(MAX_TRANSACTION_BYTES + 1)))).toContain("legacy or v0")
   })
 
   test("names why neither a transaction nor a message fits", () => {

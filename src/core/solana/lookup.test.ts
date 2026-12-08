@@ -25,6 +25,7 @@ function messageWith(lookups: DecodedMessage["lookups"]): DecodedMessage {
     recentBlockhash: hashOf(1),
     instructions: [],
     lookups,
+    config: null,
   }
 }
 

@@ -84,6 +84,16 @@ export class Reader {
     return this.take(1)[0]
   }
 
+  /** The next two bytes as a little-endian u16. */
+  u16(): number {
+    return new DataView(this.take(2).buffer).getUint16(0, true)
+  }
+
+  /** The next four bytes as a little-endian u32. */
+  u32(): number {
+    return new DataView(this.take(4).buffer).getUint32(0, true)
+  }
+
   compact(): number {
     const { value, length } = decodeCompactU16(this.bytes, this.position)
     this.position += length
