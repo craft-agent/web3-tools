@@ -283,6 +283,78 @@ describe("JsonRpcClient JSON-RPC errors", () => {
   })
 })
 
+/** A gateway's refusal: `error` under HTTP 400, in a body that carries the id of the request it answers. */
+function badRequest(error: unknown, headers?: Record<string, string>): FakeRpcHandler {
+  return (request) => ({ http: { status: 400, body: { jsonrpc: "2.0", id: request.id, error }, headers } })
+}
+
+describe("JsonRpcClient JSON-RPC errors under HTTP 400", () => {
+  const cap = { code: -32602, message: "block range greater than 1000 max" }
+
+  test("an error of the request's id under a 400 is an RpcRefusal that says the status it came with", async () => {
+    const { client } = baseClient({ eth_getLogs: badRequest(cap) })
+    const refusal = await rejection(client.call("eth_getLogs"))
+
+    expect(refusal).toBeInstanceOf(RpcRefusal)
+    const { code, message, details, rpc, httpStatus } = refusal as RpcRefusal
+    expect(code).toBe("upstream_error")
+    expect(message).toBe("Base (public endpoint) refused eth_getLogs: block range greater than 1000 max")
+    expect(details).toEqual({ rpc_code: -32602 })
+    expect(rpc).toEqual(cap)
+    expect(httpStatus).toBe(400)
+  })
+
+  test("a refusal under HTTP 200 has no HTTP status", async () => {
+    const { client } = baseClient({ eth_getLogs: { error: cap } })
+    const refusal = (await rejection(client.call("eth_getLogs"))) as RpcRefusal
+
+    expect(refusal.httpStatus).toBeUndefined()
+  })
+
+  test("a rate limit under a 400 is rate_limited with the wait from Retry-After, not a refusal", async () => {
+    const answers = [
+      { code: 429, message: "slow down" },
+      { code: -32000, message: "Too Many Requests" },
+    ]
+    for (const error of answers) {
+      const { client } = baseClient({ m: badRequest(error, { "retry-after": "7" }) })
+      const thrown = await toolError(client.call("m"))
+
+      expect(thrown).not.toBeInstanceOf(RpcRefusal)
+      expect(thrown.code).toBe("rate_limited")
+      expect(thrown.details).toEqual({ retry_after_s: 7 })
+    }
+  })
+
+  test("a 400 that holds no error of the request's id is upstream_error naming the status, and nothing of the body", async () => {
+    const bodies: FakeRpcHandler[] = [
+      http(400, undefined, "<html>secret-detail</html>"),
+      http(400),
+      (request) => ({ http: { status: 400, body: { jsonrpc: "2.0", id: request.id, result: "secret-detail" } } }),
+      { http: { status: 400, body: { jsonrpc: "2.0", id: 99, error: { code: -32602, message: "secret-detail" } } } },
+      badRequest("secret-detail"),
+    ]
+    for (const m of bodies) {
+      const { client } = baseClient({ m })
+      const error = await toolError(client.call("m"))
+
+      expect(error).not.toBeInstanceOf(RpcRefusal)
+      expect(error.code).toBe("upstream_error")
+      expect(error.message).toBe("Base (public endpoint) answered HTTP 400.")
+    }
+  })
+
+  test("a provider key in the message of a 400's error is masked", async () => {
+    const { fetch } = fakeRpc({ m: badRequest({ code: -32602, message: `bad key ${ALCHEMY_KEY}` }) })
+    const { base } = clientsFor(fetch, ALCHEMY_ENV)
+    const refusal = (await rejection(base.call("m"))) as RpcRefusal
+
+    expect(refusal.message).toBe(`Base (Alchemy) refused m: bad key ${MASK}`)
+    expect(refusal.rpc.message).toBe(`bad key ${MASK}`)
+    expect(refusal.httpStatus).toBe(400)
+  })
+})
+
 describe("JsonRpcClient leaks", () => {
   test("a network error whose message holds the URL and key says only its name", async () => {
     const reason = `request to https://mainnet.helius-rpc.com/?api-key=${encodeURIComponent(HELIUS_KEY)} failed`

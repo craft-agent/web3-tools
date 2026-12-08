@@ -53,6 +53,10 @@ const BYTES_PER_MIB = BYTES_PER_KIB * BYTES_PER_KIB
 const HTTP_OK_MIN = 200
 const HTTP_REDIRECT_MIN = 300
 const HTTP_REDIRECT_MAX = 399
+
+/** The status of a server that will not take the request as it is. */
+export const HTTP_BAD_REQUEST = 400
+
 const HTTP_UNAUTHENTICATED = 401
 
 /** The status of a server that knows who asks and will not serve the request. */

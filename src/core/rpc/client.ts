@@ -1,6 +1,6 @@
 import type { SolanaChain } from "../chains/solana"
 import { ToolError } from "../errors"
-import { HTTP_FORBIDDEN, Transport, type FetchLike, type TransportOptions } from "../http/transport"
+import { HTTP_BAD_REQUEST, HTTP_FORBIDDEN, Transport, type FetchLike, type TransportOptions } from "../http/transport"
 import { isPlainObject, maskDeep, maskSecrets } from "./mask"
 import {
   ALCHEMY_KEY_VARIABLE,
@@ -38,10 +38,13 @@ const RATE_LIMIT_MESSAGE = /rate limit|too many requests|exceeded .*capacity/i
 /** A JSON-RPC error the node answered with; `rpc` holds its code, message and data, masked. */
 export class RpcRefusal extends ToolError {
   readonly rpc: { readonly code: number; readonly message: string; readonly data?: unknown }
+  /** The failing HTTP status the error came with; `undefined` when it came with a 2xx. */
+  readonly httpStatus: number | undefined
 
-  constructor(message: string, rpc: RpcRefusal["rpc"]) {
+  constructor(message: string, rpc: RpcRefusal["rpc"], httpStatus?: number) {
     super("upstream_error", message, { details: { rpc_code: rpc.code } })
     this.rpc = rpc
+    this.httpStatus = httpStatus
   }
 }
 
@@ -106,7 +109,7 @@ export class JsonRpcClient {
 
   /**
    * Calls one JSON-RPC method and returns its `result`, every string masked. A failure throws a `ToolError`
-   * (an error the node answered with is an `RpcRefusal`); a cancellation throws an `AbortError`.
+   * (an error the node answered with is an `RpcRefusal`, under HTTP 200 or 400); a cancellation throws an `AbortError`.
    */
   async call<T = unknown>(method: string, params?: readonly unknown[] | Readonly<Record<string, unknown>>): Promise<T> {
     const id = this.#nextId++
@@ -115,10 +118,11 @@ export class JsonRpcClient {
       method: "POST",
       headers: { "content-type": "application/json", accept: "application/json", ...this.#endpoint.headers },
       body: JSON.stringify({ jsonrpc: "2.0", id, method, params: params ?? [] }),
-      answers: [HTTP_FORBIDDEN],
+      answers: [HTTP_BAD_REQUEST, HTTP_FORBIDDEN],
     } as const
     return this.#transport.send(request, (text, headers, status) => {
       if (status === HTTP_FORBIDDEN) throw this.#forbidden(text, headers)
+      if (status === HTTP_BAD_REQUEST) throw this.#badRequest(text, id, method, headers)
       return this.#unwrap<T>(text, id, method, headers)
     })
   }
@@ -156,16 +160,36 @@ export class JsonRpcClient {
     const failure = reply.error
     if (failure === undefined || failure === null) return maskDeep(reply.result as T, this.#secrets)
     if (!isPlainObject(failure)) throw this.#notAReply()
+    throw this.#failure(failure, method, headers)
+  }
+
+  /**
+   * The error a 400 is. A gateway that refuses a request answers HTTP 400 with the node's JSON-RPC error for the
+   * request's id: that is the same failure as under a 200. Any other body is what the transport makes of the status.
+   */
+  #badRequest(text: string, id: number, method: string, headers: Headers): ToolError {
+    const reply = parseReply(text)
+    const failure = reply?.id === id ? reply.error : undefined
+    if (!isPlainObject(failure)) return this.#transport.statusError(HTTP_BAD_REQUEST, headers.get("retry-after"))
+    return this.#failure(failure, method, headers, HTTP_BAD_REQUEST)
+  }
+
+  /** The error a JSON-RPC `failure` is: a rate limit, else an `RpcRefusal` carrying the HTTP `status` it came with. */
+  #failure(failure: Record<string, unknown>, method: string, headers: Headers, status?: number): ToolError {
     const code = typeof failure.code === "number" && Number.isFinite(failure.code) ? failure.code : 0
     const message = maskSecrets(typeof failure.message === "string" ? failure.message : "", this.#secrets)
     if (this.#rateLimitCodes.has(code) || RATE_LIMIT_MESSAGE.test(message))
-      throw this.#transport.rateLimited(headers.get("retry-after"))
+      return this.#transport.rateLimited(headers.get("retry-after"))
     const reason = message ? `: ${message.slice(0, MAX_REFUSAL_CHARS)}` : "."
-    throw new RpcRefusal(maskSecrets(`${this.#label()} refused ${method}${reason}`, this.#secrets), {
-      code,
-      message,
-      ...(failure.data === undefined ? {} : { data: maskDeep(failure.data, this.#secrets) }),
-    })
+    return new RpcRefusal(
+      maskSecrets(`${this.#label()} refused ${method}${reason}`, this.#secrets),
+      {
+        code,
+        message,
+        ...(failure.data === undefined ? {} : { data: maskDeep(failure.data, this.#secrets) }),
+      },
+      status,
+    )
   }
 }
 

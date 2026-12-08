@@ -56,7 +56,8 @@ const GET_LOGS_METHOD = "eth_getLogs"
 
 /** The codes nodes refuse a range with when it holds too many logs or spans too many blocks. */
 const TOO_LARGE_CODES: readonly number[] = [-32005]
-const TOO_LARGE_MESSAGE = /query returned more than|block range|range is too large|limit exceeded|too many/i
+const TOO_LARGE_MESSAGE =
+  /query returned more than|block range|ranges? over|range is too large|limit exceeded|too many/i
 const HTTP_TOO_LARGE = /HTTP 413/
 
 /** Whether `error` is a node or gateway saying the range is too large to answer: a split range may be answered. */

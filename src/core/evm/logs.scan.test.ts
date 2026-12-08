@@ -1,4 +1,7 @@
 import { describe, expect, test } from "bun:test"
+import { evmChain } from "../chains/evm"
+import { evmClient } from "../rpc/client"
+import { fakeRpc } from "../rpc/testing"
 import { mergeCoverage, scanLogs, type ScanCoverage } from "./logs.scan"
 import { transferLog, TOPICS } from "./read.fixtures"
 import { FakeEvmChain, type FakeLogRefusal } from "./testing"
@@ -98,7 +101,27 @@ describe("scanLogs", () => {
     expect(blocksOf(one.logs)).toEqual([41])
   })
 
-  test.each(["results", "range", "http413"] as FakeLogRefusal[])(
+  test("World Chain's wording under a 400 is a range to split, not a failure", async () => {
+    const cap = 100n
+    const message =
+      "You can make eth_getLogs requests with up to a 100 block range. Based on your parameters, this block range should work: [0x24e430d, 0x24e4370]"
+    const { fetch, requests } = fakeRpc({
+      eth_getLogs: (request) => {
+        const [{ fromBlock, toBlock }] = request.params as [{ fromBlock: string; toBlock: string }]
+        if (BigInt(toBlock) - BigInt(fromBlock) + 1n <= cap) return { result: [] }
+        const error = { code: -32600, message }
+        return { http: { status: 400, body: { jsonrpc: "2.0", id: request.id, error } } }
+      },
+    })
+
+    const scan = await scanLogs(evmClient(evmChain("ethereum"), { fetch }), FILTER, { from: 0n, to: 199n })
+
+    expect(scan.coverage.complete).toBe(true)
+    expect(scan.failure).toBeNull()
+    expect(requests.map((request) => request.method)).toEqual(["eth_getLogs", "eth_getLogs", "eth_getLogs"])
+  })
+
+  test.each(["results", "range", "http413", "http400", "http400_plan"] as FakeLogRefusal[])(
     "a range refused as too large (%s) is split in halves and read within the budget",
     async (refusal) => {
       const { fake, client } = setup([3, 40, 77, 99])

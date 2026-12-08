@@ -88,7 +88,7 @@ export type FakeEvmOptions = Partial<
 
 type Account = { balance: bigint; nonce: bigint }
 
-type Handler = (params: unknown[]) => FakeRpcAnswer | Promise<FakeRpcAnswer>
+type Handler = (params: unknown[], request: FakeRpcRequest) => FakeRpcAnswer | Promise<FakeRpcAnswer>
 
 type CallObject = { from?: string; to?: string; data?: string; input?: string; value?: string }
 
@@ -151,7 +151,7 @@ export class FakeEvmChain {
   revertWhen: (tx: FakeTx) => boolean = () => false
   /** The most blocks one `eth_getLogs` request may span; a wider one is refused as `logRefusal` says. Unset, no limit. */
   maxLogRange: bigint | undefined
-  /** How a range above `maxLogRange` is refused: too many results (-32005), too large a block range, or HTTP 413. */
+  /** How a range above `maxLogRange` is refused: too many results (-32005), too large a block range, HTTP 413, or an error under HTTP 400. */
   logRefusal: FakeLogRefusal = "results"
   /** The token and transfer indexes `alchemy_getTokenBalances` and `alchemy_getAssetTransfers` answer from. */
   readonly alchemy = new FakeAlchemy()
@@ -475,7 +475,7 @@ export class FakeEvmChain {
   #serve(method: string, request: FakeRpcRequest, run: Handler): FakeRpcAnswer | Promise<FakeRpcAnswer> {
     const injected = this.#injected.get(method)?.shift()
     if (injected === "timeout") return never()
-    return injected ?? run(request.params as unknown[])
+    return injected ?? run(request.params as unknown[], request)
   }
 
   #callEnv(): CallEnv {
@@ -576,16 +576,16 @@ export class FakeEvmChain {
       eth_getTransactionReceipt: ([hash]) => this.#receipt(hash),
       eth_getTransactionByHash: ([hash]) => this.#transactionByHash(hash),
       linea_estimateGas: () => lineaAnswer(this.linea),
-      eth_getLogs: (params) => this.#logs(params),
+      eth_getLogs: (params, request) => this.#logs(params, request.id),
       ...(this.chain.alchemy === undefined ? {} : this.alchemy.handlers()),
     }
   }
 
-  #logs(params: unknown[]): FakeRpcAnswer {
+  #logs(params: unknown[], requestId: unknown): FakeRpcAnswer {
     this.#logRequests += 1
     if (this.#logFailure && this.#logRequests > this.#logFailure.after) return this.#logFailure.answer
     const limits = { head: this.blockNumber, maxRange: this.maxLogRange, refusal: this.logRefusal }
-    return answerLogs(params, this.#blocks.receipts(), this.#directLogs, limits)
+    return answerLogs(params, this.#blocks.receipts(), this.#directLogs, limits, requestId)
   }
 
   #tip(): bigint {
