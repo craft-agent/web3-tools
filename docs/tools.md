@@ -54,6 +54,8 @@ tools name it and read from the environment, never from an argument:
 
 An Alchemy key reaches only the networks turned on for its app. A call to a chain whose network is off fails as `forbidden` (`details.reason` `network_off`) and says to turn it on in the app's settings at Alchemy; the chain is not read through its public endpoint instead. A key Alchemy refuses is `unauthenticated`.
 
+Without `ALCHEMY_API_KEY`, how much of a token history `portfolio` and `activity` read is set by each public endpoint's own rules for `eth_getLogs`. Some refuse a scan that names no contract, some cap the block range so that a scan reads a part of its window, and some rate limit it. The result says which: `coverage` gives the blocks read and unread, and `not_read` the endpoint's refusal. With the key they list from Alchemy's indexes and scan nothing.
+
 Prices, on EVM chains and on Solana: Powered by CoinGecko ([https://www.coingecko.com/en/api](https://www.coingecko.com/en/api)).
 On Solana a token CoinGecko does not price is priced by Jupiter. A price is an
 estimate that carries its source (`CoinGecko` or `Jupiter`) and the time the

@@ -89,8 +89,8 @@ function refusedError(row: LedgerRow, message: string): ToolError {
 /**
  * Sends the signed transaction, whose row is already in the ledger. An answer, or a cluster that already holds it, is
  * `pending`; a refusal that says the node did not take it is `rejected` and returned as the error to throw; anything
- * else (another refusal, a timeout, an HTTP error, a rate limit, a cancellation) leaves the row `unknown`, since the
- * transaction may be out. Never throws.
+ * else (another refusal, a refusal that came with a failing HTTP status, a timeout, an HTTP error, a rate limit, a
+ * cancellation) leaves the row `unknown`, since the transaction may be out. Never throws.
  */
 async function broadcast(
   ledger: Ledger,
@@ -105,7 +105,7 @@ async function broadcast(
       { encoding: "base64", preflightCommitment: "confirmed" },
     ])
   } catch (error) {
-    if (!(error instanceof RpcRefusal)) return undefined
+    if (!(error instanceof RpcRefusal) || error.httpStatus !== undefined) return undefined
     if (ALREADY_PROCESSED.test(error.rpc.message)) {
       await settleQuietly(ledger, row.id, { outcome: "pending" })
       return undefined

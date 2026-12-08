@@ -20,6 +20,12 @@ function expectNoSignatureSentTwice(rig: SendRig): void {
   expect(new Set(signatures).size).toBe(signatures.length)
 }
 
+/** Queues `error` for the next `sendTransaction` under HTTP 400, with the id the client gives that request. */
+function injectBadRequest(rig: SendRig, error: { code: number; message: string }): void {
+  const id = Number(rig.fake.requests.at(-1)?.id ?? 0) + 1
+  rig.fake.inject("sendTransaction", { http: { status: 400, body: { jsonrpc: "2.0", id, error } } })
+}
+
 describe("a broadcast that never reached the node", () => {
   test("is pending with its row unknown, and the next send waits for its blockhash to expire, then goes on", async () => {
     const rig = makeRig()
@@ -204,6 +210,19 @@ describe("a node that refuses the transaction", () => {
     expect((error as Error).message).toEndWith("Nothing was sent.")
     expect(row).toMatchObject({ outcome: "rejected", note: "The cluster refused it; nothing was sent." })
     expect(rig.sleeps).toEqual([])
+  })
+
+  test("the same refusal answered with HTTP 400 keeps the row unknown, as an HTTP error does", async () => {
+    const rig = makeRig()
+    rig.beforeRequest = (method) => {
+      if (method === "sendTransaction") injectBadRequest(rig, NODE_REFUSAL.reject)
+    }
+    expect((await rig.run(solArgs())).outcome).toBe("pending")
+    expect((await rig.rows())[0]!.outcome).toBe("unknown")
+    rig.beforeRequest = undefined
+    rig.fake.advance(BLOCKHASH_EXPIRED)
+    expect((await rig.run(solArgs())).outcome).toBe("confirmed")
+    expect((await rig.rows()).map((row) => row.outcome)).toEqual(["rejected", "confirmed"])
   })
 
   test("the same transaction is never signed again under the blockhash that was refused", async () => {

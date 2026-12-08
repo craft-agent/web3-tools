@@ -18,6 +18,12 @@ function expectNoHashSentTwice(rig: SendRig): void {
   expect(new Set(hashes).size).toBe(hashes.length)
 }
 
+/** Queues `error` for the next `eth_sendRawTransaction` under HTTP 400, with the id the client gives that request. */
+function injectBadRequest(rig: SendRig, error: { code: number; message: string }): void {
+  const id = Number(rig.fake.requests.at(-1)?.id ?? 0) + 1
+  rig.fake.inject("eth_sendRawTransaction", { http: { status: 400, body: { jsonrpc: "2.0", id, error } } })
+}
+
 describe("a broadcast that never reached the node", () => {
   test("is pending with its row unknown, and the next send takes its nonce instead of sending it", async () => {
     const rig = makeRig()
@@ -170,6 +176,20 @@ describe("a node that refuses the transaction", () => {
       ["rejected", "0"],
       ["confirmed", "0"],
     ])
+  })
+
+  test("the same refusal answered with HTTP 400 keeps the row unknown, as an HTTP error does", async () => {
+    const rig = makeRig()
+    rig.mineAtMs = undefined
+    rig.beforeRequest = (method) => {
+      if (method === "eth_sendRawTransaction") injectBadRequest(rig, NODE_REFUSAL.reject)
+    }
+    expect((await rig.run(nativeArgs())).outcome).toBe("pending")
+    expect((await rig.rows())[0]).toMatchObject({ outcome: "unknown", nonce: "0" })
+    rig.beforeRequest = undefined
+    rig.mineAtMs = 1
+    expect((await rig.run(nativeArgs())).outcome).toBe("confirmed")
+    expect((await rig.rows()).map((row) => row.nonce)).toEqual(["0", "0"])
   })
 
   test("never repeats what the node said of the transaction itself", async () => {

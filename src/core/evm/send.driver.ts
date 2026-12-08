@@ -76,8 +76,8 @@ function refusedError({ chain }: SendEnv, row: LedgerRow, message: string): Tool
 /**
  * Sends the signed transaction, whose row is already in the ledger. An answer, or a node that already holds it,
  * is `pending`; a node's refusal that says it did not take the transaction is `rejected` and returned as the error
- * to throw; anything else (another refusal, a timeout, an HTTP error, a rate limit, a cancellation) leaves the row
- * `unknown`, since the transaction may be out. Never throws.
+ * to throw; anything else (another refusal, a refusal that came with a failing HTTP status, a timeout, an HTTP error,
+ * a rate limit, a cancellation) leaves the row `unknown`, since the transaction may be out. Never throws.
  */
 async function broadcast(
   ledger: Ledger,
@@ -89,7 +89,7 @@ async function broadcast(
   try {
     answered = await env.client.call("eth_sendRawTransaction", [rawTransactionHex(signed)])
   } catch (error) {
-    if (!(error instanceof RpcRefusal)) return undefined
+    if (!(error instanceof RpcRefusal) || error.httpStatus !== undefined) return undefined
     if (ALREADY_KNOWN.test(error.rpc.message)) {
       await settleQuietly(ledger, row.id, { outcome: "pending" })
       return undefined

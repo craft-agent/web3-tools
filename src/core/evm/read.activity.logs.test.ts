@@ -227,6 +227,25 @@ describe("activity: from the Transfer logs", () => {
     expect(decodeCursor(result.next_cursor!)).toEqual({ s: "logs", to: "100" })
   })
 
+  test("an endpoint that caps the range under HTTP 400 does not fail the page: the newest transfers are listed, the rest unread", async () => {
+    const { fake, read } = setup()
+    fake.addErc20(TOKEN_ADDRESS)
+    fake.maxLogRange = 2n
+    fake.logRefusal = "http400"
+    fake.addLog(99, transferLog(TOKEN_ADDRESS, ADMIN_ADDRESS, OWNER, 1n))
+
+    const result = await read()
+
+    expect(result.items.map((item) => item.block)).toEqual(["99"])
+    expect(result.not_read.some((entry) => entry.includes("HTTP 400"))).toBe(false)
+    expect(result.not_read.some((entry) => entry.startsWith("transfer logs:"))).toBe(false)
+    expect(result.coverage).toMatchObject({
+      complete: false,
+      unread_ranges: [expect.objectContaining({ from: "0" })],
+      stopped: "budget",
+    })
+  })
+
   test("a cursor that this tool did not make, or made for the other source, is invalid_argument", async () => {
     const logs = setup()
     const indexed = setup("ethereum", INDEXED_ENV)

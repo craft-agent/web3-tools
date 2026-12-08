@@ -654,6 +654,18 @@ and every entry point checks them the same way.
   that works. The chain is not read through its public endpoint instead: which
   endpoint answers is set by the key alone, never by what a call ran into. A
   401, and a 403 that gives another reason or none, stay `unauthenticated`.
+- **A JSON-RPC error is the node's answer under HTTP 400 too.** A gateway in
+  front of a node answers a request it refuses with HTTP 400 and the JSON-RPC
+  error in the body: a block range past its cap for `eth_getLogs`, a
+  transaction it cannot decode. Dropped with the status, the reason is lost,
+  and a log scan cannot tell a range to split from a failure, so it reads
+  nothing where it could read a part. The client reads the body of a 400: a
+  JSON-RPC error with the request's id is the refusal it would be under a 200,
+  a rate limit included, and any other body is a failure that names the
+  status. The refusal keeps the status it came with, and a send never takes
+  one that came with a failing status for "the node did not take the
+  transaction": the row stays `unknown`, as after any HTTP error, since the
+  words may be the gateway's, which says nothing of what a node behind it did.
 - **A provider URL carries its key, so no URL is ever shown.** Errors name
   the chain and the provider only, and every string a client returns or
   throws has the provider keys masked.
