@@ -21,6 +21,8 @@ export const NODE_ERROR_CODES = {
   blockNotAvailable: -32004,
   /** `getBlock` of a slot that was skipped or is missing. */
   slotSkipped: -32007,
+  /** A request for a transaction, or a block or page holding one, of a version above the `maxSupportedTransactionVersion` it gave. */
+  unsupportedVersion: -32015,
 } as const
 
 /** The refusal of a request the node cannot answer as asked: a bad parameter, quoted in `message`. */

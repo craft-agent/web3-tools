@@ -17,8 +17,10 @@ export function blockTimeAt(slot: bigint): number {
 
 /** The message of a transaction the fake holds: as `decodeMessage` returns one, with the accounts it lists itself. */
 export type FakeLandedMessage = {
-  /** `"0"` for a v0 message, whose loaded accounts are in the meta's `loadedAddresses`; legacy by default. */
-  version?: "legacy" | "0"
+  /** `"0"` for a v0 message, whose loaded accounts are in the meta's `loadedAddresses`; `"1"` for a version 1 one; legacy by default. */
+  version?: "legacy" | "0" | "1"
+  /** A version 1 message's own configuration, each field unset by default; ignored for the other versions. */
+  config?: { priorityFee?: bigint; computeUnitLimit?: number; loadedAccountsDataSizeLimit?: number; heapSize?: number }
   header: MessageHeader
   staticKeys: readonly string[]
   recentBlockhash: string
@@ -91,6 +93,8 @@ export function recordJson(init: FakeTransactionInit): Record<string, unknown> {
   const { message, meta } = init
   const { header } = message
   const isV0 = message.version === "0"
+  const isV1 = message.version === "1"
+  const { config } = message
   return {
     transaction: {
       signatures: signaturesOf(init),
@@ -104,6 +108,16 @@ export function recordJson(init: FakeTransactionInit): Record<string, unknown> {
         recentBlockhash: message.recentBlockhash,
         instructions: message.instructions.map(instructionJson),
         ...(isV0 ? { addressTableLookups: [] } : {}),
+        ...(isV1
+          ? {
+              transactionConfig: {
+                priorityFee: config?.priorityFee === undefined ? null : Number(config.priorityFee),
+                computeUnitLimit: config?.computeUnitLimit ?? null,
+                loadedAccountsDataSizeLimit: config?.loadedAccountsDataSizeLimit ?? null,
+                heapSize: config?.heapSize ?? null,
+              },
+            }
+          : {}),
       },
     },
     meta: {
@@ -126,11 +140,36 @@ export function recordJson(init: FakeTransactionInit): Record<string, unknown> {
       },
       ...(meta.computeUnitsConsumed === undefined ? {} : { computeUnitsConsumed: meta.computeUnitsConsumed }),
     },
-    version: isV0 ? 0 : "legacy",
+    version: isV1 ? 1 : isV0 ? 0 : "legacy",
   }
 }
 
-function slotError(code: number, message: string): FakeRpcAnswer {
+/** The version a message says of itself, as a number; legacy is below 0. */
+function versionNumber({ version }: FakeLandedMessage): number {
+  return version === undefined || version === "legacy" ? -1 : Number(version)
+}
+
+/**
+ * The refusal a node answers when a request would return a transaction of a version above the
+ * `maxSupportedTransactionVersion` of its `config` (none, or not a number, lets only legacy ones pass): it names the
+ * version of the first such record. `undefined` when every record passes.
+ */
+export function unsupportedVersionRefusal(
+  transactions: readonly FakeTransactionInit[],
+  config: unknown,
+): FakeRpcAnswer | undefined {
+  const given = isPlainObject(config) ? config.maxSupportedTransactionVersion : undefined
+  const max = typeof given === "number" ? given : -1
+  const refused = transactions.find(({ message }) => versionNumber(message) > max)
+  if (refused === undefined) return undefined
+  const version = versionNumber(refused.message)
+  return nodeError(
+    NODE_ERROR_CODES.unsupportedVersion,
+    `Transaction version (${version}) is not supported by the requesting client. Please try the request again with the following configuration parameter: "maxSupportedTransactionVersion": ${version}`,
+  )
+}
+
+function nodeError(code: number, message: string): FakeRpcAnswer {
   return { error: { code, message } }
 }
 
@@ -171,9 +210,11 @@ export class FakeHistory {
   }
 
   /** What `getTransaction` answers for `[signature, config]`: the transaction, or `null` for one never landed. */
-  transaction([signature]: unknown[]): FakeRpcAnswer {
+  transaction([signature, config]: unknown[]): FakeRpcAnswer {
     const init = this.#transactions.get(String(signature))
     if (init === undefined) return { result: null }
+    const refusal = unsupportedVersionRefusal([init], config)
+    if (refusal !== undefined) return refusal
     return {
       result: { slot: Number(init.slot), blockTime: init.blockTime ?? blockTimeAt(init.slot), ...recordJson(init) },
     }
@@ -185,19 +226,22 @@ export class FakeHistory {
       return invalidParams("The fake serves the blocks of getBlock in full, as json, only.")
     }
     const at = BigInt(Number(slot))
-    if (at > clock.slot) return slotError(NODE_ERROR_CODES.blockNotAvailable, `Block not available for slot ${at}`)
+    if (at > clock.slot) return nodeError(NODE_ERROR_CODES.blockNotAvailable, `Block not available for slot ${at}`)
     if (at < this.#firstSlot) {
       const message = `Block cleaned up, does not exist on node. First available block: ${this.#firstSlot}`
-      return slotError(NODE_ERROR_CODES.blockCleanedUp, message)
+      return nodeError(NODE_ERROR_CODES.blockCleanedUp, message)
     }
     if (this.#skipped.has(at)) {
-      return slotError(
+      return nodeError(
         NODE_ERROR_CODES.slotSkipped,
         `Slot ${at} was skipped, or missing due to ledger jump to recent snapshot`,
       )
     }
     const height = at - clock.slotOffset
-    const transactions = [...this.#transactions.values()].filter((init) => init.slot === at).map(recordJson)
+    const landed = [...this.#transactions.values()].filter((init) => init.slot === at)
+    const refusal = unsupportedVersionRefusal(landed, config)
+    if (refusal !== undefined) return refusal
+    const transactions = landed.map(recordJson)
     const rewards = (this.#rewards.get(at) ?? []).map((reward) => ({
       pubkey: reward.pubkey,
       lamports: Number(reward.lamports),

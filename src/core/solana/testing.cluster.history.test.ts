@@ -18,7 +18,7 @@ async function codeOf(call: Promise<unknown>): Promise<number | undefined> {
   return error instanceof RpcRefusal ? error.rpc.code : undefined
 }
 
-const BLOCK_CONFIG = { encoding: "json", transactionDetails: "full", rewards: true, maxSupportedTransactionVersion: 0 }
+const BLOCK_CONFIG = { encoding: "json", transactionDetails: "full", rewards: true, maxSupportedTransactionVersion: 1 }
 
 describe("the transactions a fake cluster holds", () => {
   test("keeps what each transaction that lands did: its message and the balances before and after", async () => {
@@ -67,6 +67,59 @@ describe("the transactions a fake cluster holds", () => {
     ])
     expect(block.parentSlot).toBe(Number(first.slot) - 1)
     expect(block.blockHeight).toBe(Number(first.slot) - 1000)
+  })
+
+  test("refuses a transaction or a block holding a version above the one asked for, as a node does", async () => {
+    const cluster = new FakeSolanaCluster()
+    const v0 = landedTransaction({ signature: signatureText(1), keys: [MAIN_ADDRESS], instructions: [], version: "0" })
+    const v1 = landedTransaction({ signature: signatureText(2), keys: [MAIN_ADDRESS], instructions: [], version: "1" })
+    cluster.addTransaction(v0).addTransaction(v1)
+    const client = cluster.client()
+    const transaction = (init: typeof v0, config: object) => client.call("getTransaction", [init.signature, config])
+    const block = (config: object) => client.call("getBlock", [Number(v1.slot), { ...BLOCK_CONFIG, ...config }])
+    const unversioned = { encoding: "json" }
+
+    for (const config of [{ maxSupportedTransactionVersion: 0 }, {}]) {
+      expect(await codeOf(transaction(v1, { ...unversioned, ...config }))).toBe(NODE_ERROR_CODES.unsupportedVersion)
+      expect(await codeOf(block({ maxSupportedTransactionVersion: undefined, ...config }))).toBe(
+        NODE_ERROR_CODES.unsupportedVersion,
+      )
+    }
+    expect(await codeOf(transaction(v0, unversioned))).toBe(NODE_ERROR_CODES.unsupportedVersion)
+    await expect(transaction(v1, unversioned)).rejects.toMatchObject({
+      message: expect.stringContaining("Transaction version (1) is not supported"),
+    })
+    expect(await transaction(v0, { ...unversioned, maxSupportedTransactionVersion: 0 })).toMatchObject({ version: 0 })
+    expect(await transaction(v1, { ...unversioned, maxSupportedTransactionVersion: 1 })).toBeObject()
+    expect(await block({ maxSupportedTransactionVersion: 1 })).toBeObject()
+  })
+
+  test("records a version 1 message with its configuration, unset fields null, and no lookup tables", async () => {
+    const cluster = new FakeSolanaCluster()
+    const init = landedTransaction({
+      signature: signatureText(3),
+      keys: [MAIN_ADDRESS],
+      instructions: [],
+      version: "1",
+      config: { priorityFee: 101n, computeUnitLimit: 101 },
+    })
+    cluster.addTransaction(init)
+
+    const record = await cluster
+      .client()
+      .call<{ version: number; transaction: { message: Record<string, unknown> } }>("getTransaction", [
+        init.signature,
+        { encoding: "json", maxSupportedTransactionVersion: 1 },
+      ])
+
+    expect(record.version).toBe(1)
+    expect(record.transaction.message.transactionConfig).toEqual({
+      priorityFee: 101,
+      computeUnitLimit: 101,
+      loadedAccountsDataSizeLimit: null,
+      heapSize: null,
+    })
+    expect(record.transaction.message).not.toHaveProperty("addressTableLookups")
   })
 
   test("refuses a slot that was skipped, one not reached yet and one cleaned up, as a node does", async () => {

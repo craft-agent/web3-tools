@@ -4,7 +4,7 @@ import type { MessageInstruction } from "./message.decode"
 import { instruction, landedTransaction, signatureText } from "./read.transaction.fixtures"
 import { OWNER, STABLE } from "./read.holdings.fixtures"
 import { testAddress } from "./testing"
-import type { FakeSolanaCluster, FakeTransactionInit, FakeTransactionMeta } from "./testing.cluster"
+import type { FakeLandedMessage, FakeSolanaCluster, FakeTransactionInit, FakeTransactionMeta } from "./testing.cluster"
 
 /** The wallet the activity tests are about is `OWNER`; these are the others in its transactions. */
 export const COUNTERPARTY = testAddress(2)
@@ -42,11 +42,13 @@ export type SentOptions = {
   /** The change of `OWNER`'s balance of STABLE in its token account, in the mint's smallest unit; none by default. */
   tokens?: bigint
   err?: unknown
+  /** The message's version; legacy by default. */
+  version?: FakeLandedMessage["version"]
 }
 
 /** A transaction `OWNER` signs and pays: it sends `lamports` to `COUNTERPARTY`, changes its STABLE balance by `tokens`, and carries the memos. */
 export function sentBy(index: number, options: SentOptions = {}): FakeTransactionInit {
-  const { slot = 1990n, memos = [], more = false, lamports = 0n, tokens = 0n, err } = options
+  const { slot = 1990n, memos = [], more = false, lamports = 0n, tokens = 0n, err, version } = options
   const instructions: MessageInstruction[] = [
     instruction(SYSTEM, [0, 1]),
     ...(more ? [instruction(TOKEN, [3]), instruction(UNKNOWN, [])] : []),
@@ -60,7 +62,10 @@ export function sentBy(index: number, options: SentOptions = {}): FakeTransactio
     preTokenBalances: [{ accountIndex: 3, mint: STABLE, owner: OWNER, amount: 1_000_000n, decimals: 6 }],
     postTokenBalances: [{ accountIndex: 3, mint: STABLE, owner: OWNER, amount: 1_000_000n + tokens, decimals: 6 }],
   }
-  return { ...landedTransaction({ signature: signatureText(index), keys: KEYS, instructions, meta }), slot }
+  return {
+    ...landedTransaction({ signature: signatureText(index), keys: KEYS, instructions, meta, version }),
+    slot,
+  }
 }
 
 /** A transaction `COUNTERPARTY` signs and pays that sends `lamports` to `OWNER`, which does not sign. */
