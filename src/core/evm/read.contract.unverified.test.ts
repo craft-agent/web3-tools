@@ -4,7 +4,7 @@ import { resetVerifiedCache } from "./abi.sources"
 import { MAX_SELECTORS } from "./contract.selectors"
 import { EIP1967_IMPLEMENTATION_SLOT } from "./proxy"
 import { dispatcherCode } from "./read.contract.fixtures"
-import { setupRead } from "./read.fixtures"
+import { ALL_SOURCES_ENV, setupRead } from "./read.fixtures"
 import { selectorOf } from "./testing.contracts"
 
 const MINT = selectorOf("mint(address,uint256)")
@@ -16,7 +16,7 @@ const UNKNOWN = "12345678"
 beforeEach(resetVerifiedCache)
 
 function setup() {
-  const rig = setupRead()
+  const rig = setupRead("ethereum", ALL_SOURCES_ENV)
   rig.services.signatures
     .add(`0x${MINT}`, "mint(address,uint256)")
     .add(`0x${BANNER}`, "setBanner(string)")

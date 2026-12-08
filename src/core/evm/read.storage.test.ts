@@ -10,7 +10,7 @@ import {
   ZOS_IMPLEMENTATION_SLOT,
 } from "./proxy"
 import { abiFunction } from "./read.contract.fixtures"
-import { setupRead } from "./read.fixtures"
+import { ALL_SOURCES_ENV, setupRead } from "./read.fixtures"
 import { fillVault, VAULT_LAYOUT } from "./read.storage.fixtures"
 import { blockHashOf } from "./testing.shapes"
 import { HARDHAT_ADDRESS_0, HARDHAT_ADDRESS_1 } from "./testing.sign"
@@ -18,7 +18,7 @@ import { HARDHAT_ADDRESS_0, HARDHAT_ADDRESS_1 } from "./testing.sign"
 beforeEach(resetVerifiedCache)
 
 function setup() {
-  const rig = setupRead()
+  const rig = setupRead("ethereum", ALL_SOURCES_ENV)
   rig.fake.addContract(TOKEN_ADDRESS)
   return {
     ...rig,

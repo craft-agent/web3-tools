@@ -1,6 +1,7 @@
 import { isPlainObject } from "../rpc/mask"
 import { WORD_BYTES } from "./abi"
 import type { VerifiedContract, VerifiedLookup } from "./abi.sources.types"
+import { unaskedWords } from "./abi.sources.words"
 import type { AbiOrigin, ResolvedAbi } from "./proxy"
 import { MAX_UINT256 } from "./uint256"
 
@@ -74,7 +75,9 @@ function parseLayout(raw: unknown): StorageLayout | undefined {
 }
 
 function unreadBecause(lookup: Exclude<VerifiedLookup, VerifiedContract>, subject: string): string {
-  if (lookup.status === "unverified") return `the ${subject} is not verified, so it has no storage layout`
+  if (lookup.status === "unverified") {
+    return `the ${subject} is not verified${unaskedWords(lookup)}, so it has no storage layout`
+  }
   const failures = lookup.failures.map(({ source, reason }) => `${source}: ${reason}`).join("; ")
   return `the verified sources could not be read for the ${subject} (${failures}), so its storage layout is not known`
 }

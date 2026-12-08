@@ -3,7 +3,7 @@ import { PERMIT2_ADDRESS } from "../chains/evm"
 import { ADMIN_ADDRESS, HOLDER_ADDRESS, IMPLEMENTATION_ADDRESS, TOKEN_ABI, TOKEN_ADDRESS } from "./abi.fixtures"
 import { resetVerifiedCache } from "./abi.sources"
 import { approvalForAllLog, approvalLog, nftApprovalLog, permit2Log } from "./read.allowances.fixtures"
-import { setupRead } from "./read.fixtures"
+import { ALL_SOURCES_ENV, setupRead } from "./read.fixtures"
 import { PUBLIC_ENV } from "./read.portfolio.fixtures"
 import { blockHashOf } from "./testing.shapes"
 import { MAX_UINT256 } from "./uint256"
@@ -19,7 +19,7 @@ const UINT48_MAX = 2n ** 48n - 1n
 beforeEach(resetVerifiedCache)
 
 function setup(chain = "ethereum") {
-  const rig = setupRead(chain, PUBLIC_ENV)
+  const rig = setupRead(chain, { ...PUBLIC_ENV, ...ALL_SOURCES_ENV })
   return {
     ...rig,
     read: async (args: Record<string, unknown> = {}) =>

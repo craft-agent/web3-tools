@@ -1,6 +1,7 @@
 import type { RpcDeps } from "../rpc/client"
 import type { ToolContext } from "../tool"
 import type { VerifiedLookup } from "./abi.sources.types"
+import { unaskedWords } from "./abi.sources.words"
 import type { BlockArg } from "./block"
 import { classifyPowers } from "./contract.powers"
 import type { ResolvedAbi } from "./proxy"
@@ -15,7 +16,7 @@ export type ContractArgs = { chain?: string; address?: string; block?: BlockArg 
 /** What a lookup that is not verified says, for `not_read`; nothing for a verified one. */
 function unverifiedNote(subject: string, lookup: VerifiedLookup | null): string[] {
   if (lookup === null || lookup.status === "verified") return []
-  if (lookup.status === "unverified") return [`abi of the ${subject}: it is not verified`]
+  if (lookup.status === "unverified") return [`abi of the ${subject}: it is not verified${unaskedWords(lookup)}`]
   const failures = lookup.failures.map(({ source, reason }) => `${source}: ${reason}`).join("; ")
   return [`abi of the ${subject}: the verified sources could not be read (${failures})`]
 }

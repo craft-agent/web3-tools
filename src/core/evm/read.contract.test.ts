@@ -3,7 +3,7 @@ import { ADMIN_ADDRESS, IMPLEMENTATION_ADDRESS, TOKEN_ADDRESS } from "./abi.fixt
 import { resetVerifiedCache } from "./abi.sources"
 import { EIP1967_IMPLEMENTATION_SLOT } from "./proxy"
 import { abiError, abiEvent, abiFunction, addStatic, vaultAnswers, VAULT_ABI } from "./read.contract.fixtures"
-import { setupRead } from "./read.fixtures"
+import { ALL_SOURCES_ENV, setupRead } from "./read.fixtures"
 import { blockHashOf } from "./testing.shapes"
 import { HARDHAT_ADDRESS_0, HARDHAT_ADDRESS_1 } from "./testing.sign"
 
@@ -15,7 +15,7 @@ const LAYOUT = {
 beforeEach(resetVerifiedCache)
 
 function setup(chain = "ethereum") {
-  const rig = setupRead(chain)
+  const rig = setupRead(chain, ALL_SOURCES_ENV)
   return {
     ...rig,
     read: async (args: Record<string, unknown>) => (await rig.call({ method: "contract", ...args })).contract!,

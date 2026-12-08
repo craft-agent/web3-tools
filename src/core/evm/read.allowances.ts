@@ -5,6 +5,7 @@ import { isoSeconds } from "../prices/format"
 import { evmClient, type RpcDeps } from "../rpc/client"
 import type { ToolContext } from "../tool"
 import { lookupVerified } from "./abi.sources"
+import { firstUnasked, unaskedWords } from "./abi.sources.words"
 import { atBlock, resolveBlock, type BlockArg } from "./block"
 import { findPairs } from "./read.allowances.pairs"
 import type { allowancesSchema } from "./read.allowances.schema"
@@ -76,6 +77,8 @@ export async function readAllowances(args: AllowancesArgs, ctx: ToolContext, dep
     return { raw: String(raw), formatted: decimals === null ? null : formatAmount(raw, decimals) }
   }
   const failedNames = lookups.filter((lookup) => lookup.status === "not_read").length
+  const unasked = firstUnasked(lookups)
+  const unaskedNames = lookups.filter((lookup) => firstUnasked([lookup]) !== undefined).length
   return {
     chain: chain.key,
     owner,
@@ -111,6 +114,9 @@ export async function readAllowances(args: AllowancesArgs, ctx: ToolContext, dep
       ...(allTokens.length > MAX_LABELLED ? [`symbols and decimals of ${allTokens.length - MAX_LABELLED} tokens`] : []),
       ...(spenders.length > MAX_NAMED ? [`verified names of ${spenders.length - MAX_NAMED} spenders`] : []),
       ...(failedNames > 0 ? [`verified names of ${failedNames} spenders: the lookup failed`] : []),
+      ...(unasked === undefined
+        ? []
+        : [`verified names of ${unaskedNames} spenders: not verified${unaskedWords(unasked)}`]),
     ],
   }
 }
