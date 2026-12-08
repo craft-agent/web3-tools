@@ -1,6 +1,6 @@
-import { base58 } from "@scure/base"
 import type { SolanaChain } from "../chains/solana"
 import type { JsonRpcClient } from "../rpc/client"
+import { base58Bytes } from "./base58"
 import { decodeKnown, type KnownDecoding } from "./decode.known"
 import type { ResolvedKey } from "./lookup"
 import { unique } from "./read.decode"
@@ -43,7 +43,7 @@ export type InstructionsToDescribe = {
 function prepare(client: JsonRpcClient, keys: readonly TransactionKey[], instruction: JsonInstruction): Prepared {
   let data: Uint8Array
   try {
-    data = base58.decode(instruction.data)
+    data = base58Bytes(instruction.data)
   } catch {
     throw unreadable(client, "getTransaction", "a transaction with its instruction data in base58")
   }

@@ -3,6 +3,7 @@ import { formatAmount } from "../amount"
 import { SOLANA_PROGRAMS } from "../chains/solana"
 import { isPlainObject } from "../rpc/mask"
 import type { FakeRpcAnswer } from "../rpc/testing"
+import { encodeBase58 } from "./base58.fixtures"
 import type { MessageHeader, MessageInstruction } from "./message.decode"
 import { SIGNATURE_BYTES } from "./message"
 import { invalidParams, NODE_ERROR_CODES } from "./testing.cluster.answers"
@@ -63,7 +64,7 @@ export type FakeReward = { pubkey: string; lamports: bigint; rewardType: "Fee" |
 export type FakeClock = { slot: bigint; slotOffset: bigint; blockhashAt: (height: bigint) => string }
 
 function instructionJson({ programIndex, accountIndexes, data }: MessageInstruction) {
-  return { programIdIndex: programIndex, accounts: accountIndexes, data: base58.encode(data), stackHeight: null }
+  return { programIdIndex: programIndex, accounts: accountIndexes, data: encodeBase58(data), stackHeight: null }
 }
 
 function tokenBalanceJson({ accountIndex, mint, owner, amount, decimals }: FakeTokenBalance) {
