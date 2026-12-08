@@ -6,7 +6,7 @@ import { decodeKnown, MEMO_PROGRAMS, PROGRAM_NAMES, type KnownDecoding } from ".
 import type { IdlLookup } from "./idl.types"
 import { resolveKeys, type ResolvedKey, type TableOutcome } from "./lookup"
 import type { DecodedMessage } from "./message.decode"
-import { budgetOf } from "./read.budget"
+import { budgetOf, configuredBudget } from "./read.budget"
 import { describeInstruction, type InstructionInput } from "./read.decode.instruction"
 import { subjectOf, type DecodeArgs, type DecodeSubject } from "./read.decode.input"
 import { readChainFacts, type ChainFacts } from "./read.decode.reads"
@@ -137,7 +137,13 @@ export async function readDecode(args: DecodeArgs, ctx: ToolContext, deps: RpcDe
   const instructions = describeAll(inputs, knowns, facts)
   const signers = message?.staticKeys.slice(0, message.header.requiredSignatures) ?? []
   const signed = subject.kind === "transaction" ? subject.decoded.signed : []
-  const { budget, notes } = budgetOf(raw, knowns)
+  const { budget, notes } =
+    message?.config != null
+      ? configuredBudget(
+          message.config,
+          raw.map(({ program }) => program),
+        )
+      : budgetOf(raw, knowns)
   const undecodedPrograms = unique(
     instructions.flatMap(({ source, program }) =>
       source === "unknown" && program.address !== null ? [program.address] : [],

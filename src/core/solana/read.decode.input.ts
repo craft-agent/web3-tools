@@ -3,8 +3,11 @@ import { base58, base64 } from "@scure/base"
 import { z } from "zod"
 import { ToolError } from "../errors"
 import { parseSolanaAddress } from "./address"
+import { base58Bytes } from "./base58"
 import { MAX_TRANSACTION_BYTES } from "./message"
-import { decodeSerialized, type DecodedTransaction } from "./message.decode"
+import type { DecodedTransaction } from "./message.decode"
+import { decodeSerialized } from "./message.decode.serialized"
+import { MAX_VERSION_ONE_BYTES } from "./message.decode.v1"
 
 /** What `decode` takes: every field is optional until the method needs it. */
 export type DecodeArgs = {
@@ -24,7 +27,7 @@ export const decodeInput = {
     .string()
     .optional()
     .describe(
-      "decode only: a serialized transaction (signed or not) or a bare message, as base64 or base58, at most 1232 bytes. Its signatures are never returned, only whether each is present.",
+      "decode only: a serialized transaction (signed or not) or a bare message, as base64 or base58, at most 1232 bytes, or 4096 for a version 1 one. Its signatures are never returned, only whether each is present.",
     ),
   data: z
     .string()
@@ -47,8 +50,8 @@ export type DecodeSubject =
   | { kind: "transaction"; decoded: DecodedTransaction }
   | { kind: "instruction"; program: string; accounts: string[]; data: Uint8Array }
 
-/** The most characters of base64 or base58 text a transaction of 1232 bytes comes to, with room to spare. */
-const MAX_TRANSACTION_CHARS = 1700
+/** The most characters of base64 or base58 text a version 1 transaction of 4096 bytes comes to, with room to spare. */
+const MAX_TRANSACTION_CHARS = 5700
 
 /** The most characters of base58 or `0x` hex text the data of one instruction comes to. */
 const MAX_DATA_CHARS = 2 * MAX_TRANSACTION_BYTES + 2
@@ -69,7 +72,7 @@ function attempt<T>(work: () => T): T | undefined {
 
 /** The transaction or message `text` holds, as base64 or as base58: the form that decodes is the one taken. */
 function transactionOf(text: string): DecodedTransaction {
-  const candidates = [attempt(() => base64.decode(text)), attempt(() => base58.decode(text))].filter(
+  const candidates = [attempt(() => base64.decode(text)), attempt(() => base58Bytes(text))].filter(
     (bytes) => bytes !== undefined,
   )
   if (candidates.length === 0) throw refuse("takes `transaction` as base64 or base58 text.")
@@ -107,7 +110,7 @@ export function subjectOf(args: DecodeArgs): DecodeSubject {
     const text = transaction.trim()
     if (text.length === 0) throw refuse("needs a `transaction` that is not empty.")
     if (text.length > MAX_TRANSACTION_CHARS) {
-      throw refuse(`takes \`transaction\` of at most ${MAX_TRANSACTION_BYTES} bytes: it is not a transaction.`)
+      throw refuse(`takes \`transaction\` of at most ${MAX_VERSION_ONE_BYTES} bytes: it is not a transaction.`)
     }
     return { kind: "transaction", decoded: transactionOf(text) }
   }

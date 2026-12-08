@@ -1,5 +1,6 @@
 import { SOLANA_PROGRAMS } from "../chains/solana"
 import type { KnownDecoding } from "./decode.known"
+import type { MessageConfig } from "./message.decode"
 import type { RawInstruction } from "./read.decode"
 import type { DecodeResult } from "./read.decode.schema"
 
@@ -51,15 +52,6 @@ export function budgetOf(raw: readonly RawInstruction[], knowns: readonly (Known
     budget: found ? budget : null,
     notes: [...twice].map((what) => `The transaction sets ${what} more than once; the cluster rejects that.`),
   }
-}
-
-/** What a version 1 message sets in its own configuration; `null` for each field it leaves unset. */
-export type MessageConfig = {
-  /** The whole priority fee, in lamports. */
-  priorityFee: bigint | null
-  unitLimit: number | null
-  loadedAccountsDataBytes: number | null
-  heapBytes: number | null
 }
 
 /**

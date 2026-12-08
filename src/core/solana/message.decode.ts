@@ -1,10 +1,13 @@
 import { base58 } from "@scure/base"
 import { ToolError } from "../errors"
 import { SOLANA_ADDRESS_BYTES } from "./address"
-import { decodeCompactU16, MAX_ACCOUNTS, MAX_TRANSACTION_BYTES, Reader, SIGNATURE_BYTES } from "./message"
+import { decodeCompactU16, MAX_ACCOUNTS, Reader, SIGNATURE_BYTES } from "./message"
 
-/** The versions of a message this decodes: `legacy`, and `0` (address lookup tables). */
-export type MessageVersion = "legacy" | "0"
+/**
+ * The versions of a message this decodes: `legacy`, `0` (address lookup tables) and `1` (its own configuration, no
+ * lookup tables).
+ */
+export type MessageVersion = "legacy" | "0" | "1"
 
 /** The three counts that open a message and say which of its accounts sign and which are read only. */
 export type MessageHeader = { requiredSignatures: number; readonlySigned: number; readonlyUnsigned: number }
@@ -15,6 +18,15 @@ export type MessageInstruction = { programIndex: number; accountIndexes: number[
 /** The accounts a v0 message loads from one address lookup table, by index into the table. */
 export type TableLookup = { table: string; writableIndexes: number[]; readonlyIndexes: number[] }
 
+/** What a version 1 message sets in its own configuration; `null` for each field it leaves unset. */
+export type MessageConfig = {
+  /** The whole priority fee, in lamports. */
+  priorityFee: bigint | null
+  unitLimit: number | null
+  loadedAccountsDataBytes: number | null
+  heapBytes: number | null
+}
+
 /** A message as its bytes hold it, with no address lookup resolved. */
 export type DecodedMessage = {
   version: MessageVersion
@@ -24,6 +36,8 @@ export type DecodedMessage = {
   recentBlockhash: string
   instructions: MessageInstruction[]
   lookups: TableLookup[]
+  /** A version 1 message's own configuration; `null` for a legacy or v0 message, which has none. */
+  config: MessageConfig | null
 }
 
 /**
@@ -40,11 +54,16 @@ function refuse(message: string): ToolError {
   return new ToolError("invalid_argument", message)
 }
 
-function addressOf(reader: Reader): string {
+/** The next 32 bytes of `reader` as a base58 address. */
+export function addressOf(reader: Reader): string {
   return base58.encode(reader.take(SOLANA_ADDRESS_BYTES))
 }
 
-function checkHeader({ requiredSignatures, readonlySigned, readonlyUnsigned }: MessageHeader, keys: number): void {
+/** Refuses a header that asks for no signer, more signers than `keys`, or read only accounts the `keys` cannot hold. */
+export function checkHeader(
+  { requiredSignatures, readonlySigned, readonlyUnsigned }: MessageHeader,
+  keys: number,
+): void {
   if (
     requiredSignatures < 1 ||
     requiredSignatures > keys ||
@@ -62,7 +81,9 @@ function versionOf(reader: Reader): MessageVersion {
     return "legacy"
   }
   const version = first & VERSION_MASK
-  if (version !== 0) throw refuse(`The message is version ${version}; only legacy and v0 messages are decoded.`)
+  if (version !== 0) {
+    throw refuse(`The message is version ${version}; only legacy, v0 and version 1 messages are decoded.`)
+  }
   return "0"
 }
 
@@ -103,7 +124,7 @@ export function decodeMessage(bytes: Uint8Array): DecodedMessage {
       throw refuse(`Instruction ${position} of the message names an account it does not have.`)
     }
   })
-  return { version, header, staticKeys, recentBlockhash, instructions, lookups }
+  return { version, header, staticKeys, recentBlockhash, instructions, lookups, config: null }
 }
 
 /**
@@ -125,30 +146,4 @@ export function decodeTransaction(bytes: Uint8Array): DecodedTransaction {
     )
   }
   return { signed, message }
-}
-
-/**
- * What `bytes` are: a serialized transaction, or else a bare message (no signatures, `signed` empty). Over 1232 bytes
- * is not a transaction, and anything that is neither is `invalid_argument` naming why each reading failed.
- */
-export function decodeSerialized(bytes: Uint8Array): DecodedTransaction {
-  if (bytes.length === 0) throw refuse("The input is empty: it is not a transaction.")
-  if (bytes.length > MAX_TRANSACTION_BYTES) {
-    throw refuse(
-      `The input is ${bytes.length} bytes; a transaction is at most ${MAX_TRANSACTION_BYTES}: it is not one.`,
-    )
-  }
-  try {
-    return decodeTransaction(bytes)
-  } catch (asTransaction) {
-    if (!(asTransaction instanceof ToolError)) throw asTransaction
-    try {
-      return { signed: [], message: decodeMessage(bytes) }
-    } catch (asMessage) {
-      if (!(asMessage instanceof ToolError)) throw asMessage
-      throw refuse(
-        `The input is not a transaction (${asTransaction.message}) and not a message (${asMessage.message}).`,
-      )
-    }
-  }
 }

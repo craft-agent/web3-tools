@@ -101,7 +101,7 @@ export const decodeSchema = z.object({
   slot: slotSummarySchema
     .nullable()
     .describe("The slot those were read at; null when none was needed or none could be read."),
-  version: z.enum(["legacy", "0"]).nullable().describe("The message's version; null for a bare instruction."),
+  version: z.enum(["legacy", "0", "1"]).nullable().describe("The message's version; null for a bare instruction."),
   signed: z
     .boolean()
     .describe("Every signature is present (not all zeros). false for a bare message or instruction, which has none."),
