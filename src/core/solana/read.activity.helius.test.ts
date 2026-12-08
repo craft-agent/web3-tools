@@ -1,7 +1,9 @@
 import { describe, expect, test } from "bun:test"
+import { solanaClient } from "../rpc/client"
 import { addHistory, sentBy, tokensTo } from "./read.activity.fixtures"
 import { OWNER, setupHoldings, STABLE, WITH_HELIUS } from "./read.holdings.fixtures"
 import { signatureText } from "./read.transaction.fixtures"
+import { NODE_ERROR_CODES } from "./testing.cluster.answers"
 
 function setup(env: Record<string, string> = WITH_HELIUS) {
   const rig = setupHoldings(env)
@@ -48,7 +50,7 @@ describe("activity with a Helius key", () => {
     expect(heliusRequests()).toHaveLength(1)
   })
 
-  test("is asked for as Helius documents: the address, full json, versions up to 0, newest first, the limit and the token accounts that changed", async () => {
+  test("is asked for as Helius documents: the address, full json, versions up to 1, newest first, the limit and the token accounts that changed", async () => {
     const { read, heliusRequests } = setup()
 
     await read({ limit: 7 })
@@ -59,7 +61,7 @@ describe("activity with a Helius key", () => {
         {
           transactionDetails: "full",
           encoding: "json",
-          maxSupportedTransactionVersion: 0,
+          maxSupportedTransactionVersion: 1,
           sortOrder: "desc",
           limit: 7,
           filters: { tokenAccounts: "balanceChanged" },
@@ -67,6 +69,30 @@ describe("activity with a Helius key", () => {
         },
       ],
     ])
+  })
+
+  test("lists an address's version 1 transaction with its details", async () => {
+    const { cluster, read } = setup()
+    cluster.addTransaction(sentBy(1, { lamports: 10n ** 9n, version: "1" }))
+
+    const { items } = await read()
+
+    expect(items).toMatchObject([{ signature: signatureText(1), fee: "0.000005 SOL", sol_change: "-1.000005 SOL" }])
+  })
+
+  test("is refused by the fake for a version above the one asked for, as Helius refuses it", async () => {
+    const { cluster } = setup()
+    cluster.addTransaction(sentBy(1, { version: "1" }))
+    const client = solanaClient(cluster.chain, { fetch: cluster.fetch, env: WITH_HELIUS })
+    const config = { transactionDetails: "full", encoding: "json", sortOrder: "desc" }
+    const page = (extra: object) => client.call("getTransactionsForAddress", [OWNER, { ...config, ...extra }])
+
+    for (const extra of [{ maxSupportedTransactionVersion: 0 }, {}]) {
+      await expect(page(extra)).rejects.toMatchObject({
+        rpc: { code: NODE_ERROR_CODES.unsupportedVersion, message: expect.stringContaining("version (1)") },
+      })
+    }
+    expect(await page({ maxSupportedTransactionVersion: 1 })).toMatchObject({ data: [{ version: 1 }] })
   })
 
   test("lists the transactions that only change the address's token accounts, which the cluster's list leaves out", async () => {

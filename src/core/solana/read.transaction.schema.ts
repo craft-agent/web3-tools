@@ -70,7 +70,7 @@ const balanceChangesSchema = z.object({
 /** What a landed transaction adds to its status: its message, what it did and what it cost. */
 export const detailSchema = z.object({
   block_time: z.string().nullable().describe("When its block was made, as an ISO 8601 time in UTC; null when unknown."),
-  version: z.string().describe("The message's version: legacy, or 0."),
+  version: z.string().describe("The message's version: legacy, 0 or 1."),
   fee: z.string().describe("What it paid, in SOL: the signature fee and any priority fee."),
   compute_units: z
     .number()

@@ -1,9 +1,13 @@
 import { z } from "zod"
 import type { JsonRpcClient } from "../rpc/client"
-import { COMMITMENT, readAnswer, wholeNumber } from "./reads"
+import { COMMITMENT, MAX_TRANSACTION_VERSION, readAnswer, wholeNumber } from "./reads"
 
-/** `getTransaction`'s config: JSON, versioned transactions included (the highest version is 0), at `confirmed`. */
-const TRANSACTION_CONFIG = { encoding: "json", maxSupportedTransactionVersion: 0, ...COMMITMENT } as const
+/** `getTransaction`'s config: JSON, versioned transactions included (up to {@link MAX_TRANSACTION_VERSION}), at `confirmed`. */
+const TRANSACTION_CONFIG = {
+  encoding: "json",
+  maxSupportedTransactionVersion: MAX_TRANSACTION_VERSION,
+  ...COMMITMENT,
+} as const
 
 const instructionSchema = z.object({
   programIdIndex: wholeNumber,
@@ -48,6 +52,15 @@ export const rawTransactionSchema = z.object({
       }),
       recentBlockhash: z.string(),
       instructions: z.array(instructionSchema),
+      /** A version 1 message's own compute budget; each field it does not set is `null`. Absent from a legacy or v0 message. */
+      transactionConfig: z
+        .object({
+          priorityFee: wholeNumber.nullish(),
+          computeUnitLimit: wholeNumber.nullish(),
+          loadedAccountsDataSizeLimit: wholeNumber.nullish(),
+          heapSize: wholeNumber.nullish(),
+        })
+        .nullish(),
     }),
   }),
   meta: metaSchema.nullable(),

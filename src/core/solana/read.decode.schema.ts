@@ -121,11 +121,29 @@ export const decodeSchema = z.object({
   compute_budget: z
     .object({
       unit_limit: z.number().int().nullable(),
-      unit_price_micro_lamports: z.string().nullable().describe("Digits."),
+      unit_price_micro_lamports: z
+        .string()
+        .nullable()
+        .describe(
+          "Digits: the price per compute unit a legacy or v0 message sets; null in a version 1 message, which sets a total instead.",
+        ),
+      priority_fee_lamports: z
+        .string()
+        .nullable()
+        .describe(
+          "Digits: the whole priority fee a version 1 message sets; null in a legacy or v0 message, which sets a price per unit instead.",
+        ),
       heap_bytes: z.number().int().nullable(),
+      loaded_accounts_data_bytes: z
+        .number()
+        .int()
+        .nullable()
+        .describe("The limit on the data of the accounts it loads."),
     })
     .nullable()
-    .describe("What the Compute Budget instructions set; null when there are none."),
+    .describe(
+      "What the message sets of its compute budget, each null where it sets none: through Compute Budget instructions in a legacy or v0 message, in its own configuration in a version 1 message. null when it sets nothing.",
+    ),
   memos: z.array(memoSchema),
   not_read: z.array(z.string()).describe("What was not read or decoded, and why: a failed lookup is never an answer."),
 })

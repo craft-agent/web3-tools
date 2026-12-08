@@ -3,12 +3,13 @@ import { isoTime } from "../time"
 import type { JsonRpcClient } from "../rpc/client"
 import { MEMO_PROGRAMS, PROGRAM_NAMES } from "./decode.known"
 import { staticKey } from "./lookup"
-import { budgetOf, memoOf, undecoded } from "./read.decode"
+import { budgetOf, configuredBudget, type BudgetRead } from "./read.budget"
+import { memoOf, undecoded } from "./read.decode"
 import { failureReason, isFailedRead } from "./read.failure"
 import { solText } from "./read.format"
 import { balanceChanges } from "./read.transaction.balances"
 import { failingProgram, idlError, parseError, whyUnnamed } from "./read.transaction.error"
-import { describeInstructions, type TransactionKey } from "./read.transaction.instructions"
+import { describeInstructions, type DescribedInstructions, type TransactionKey } from "./read.transaction.instructions"
 import { fetchTransaction, type JsonInstruction, type RawMeta, type RawTransaction } from "./read.transaction.raw"
 import { MAX_LOG_CHARS, MAX_LOG_LINES, type TransactionDetail } from "./read.transaction.schema"
 import { unreadable } from "./reads"
@@ -89,6 +90,34 @@ function idlNote(read: SlotRead, slot: string): string {
   return `The IDLs were read at the current slot${at} or come from this process's cache of the last 10 minutes, not as of the transaction's slot ${slot}: a program upgraded since may differ from its IDL.`
 }
 
+/** The compute budget of the record: its own configuration in a version 1 message, the Compute Budget instructions in any other. */
+function budgetFrom(
+  client: JsonRpcClient,
+  raw: RawTransaction,
+  programs: readonly string[],
+  outer: DescribedInstructions["outer"],
+): BudgetRead {
+  if (raw.version !== 1) {
+    return budgetOf(
+      outer,
+      outer.map(({ known }) => known),
+    )
+  }
+  const config = raw.transaction.message.transactionConfig
+  if (config === null || config === undefined) {
+    throw unreadable(client, "getTransaction", "a version 1 transaction with its configuration")
+  }
+  return configuredBudget(
+    {
+      priorityFee: config.priorityFee === null || config.priorityFee === undefined ? null : BigInt(config.priorityFee),
+      unitLimit: config.computeUnitLimit ?? null,
+      loadedAccountsDataBytes: config.loadedAccountsDataSizeLimit ?? null,
+      heapBytes: config.heapSize ?? null,
+    },
+    programs,
+  )
+}
+
 async function describeTransaction(
   client: JsonRpcClient,
   chain: SolanaChain,
@@ -118,10 +147,7 @@ async function describeTransaction(
   })
   const { facts } = described
   const named = raiser === undefined || code === null ? undefined : idlError(facts.idls.get(raiser)?.lookup, code)
-  const { budget, notes } = budgetOf(
-    described.outer,
-    described.outer.map(({ known }) => known),
-  )
+  const { budget, notes } = budgetFrom(client, raw, outerPrograms, described.outer)
   const memos = described.outer.flatMap(({ program, known }) => {
     const memo = MEMO_PROGRAMS.includes(program) ? memoOf(known) : undefined
     return memo === undefined ? [] : [memo]

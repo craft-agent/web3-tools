@@ -67,7 +67,13 @@ describe("decode of one instruction", () => {
       data: asBase58(setComputeUnitLimit(5).data),
       program: SOLANA_PROGRAMS.computeBudgetProgram,
     })
-    expect(limit.compute_budget).toEqual({ unit_limit: 5, unit_price_micro_lamports: null, heap_bytes: null })
+    expect(limit.compute_budget).toEqual({
+      unit_limit: 5,
+      unit_price_micro_lamports: null,
+      priority_fee_lamports: null,
+      heap_bytes: null,
+      loaded_accounts_data_bytes: null,
+    })
   })
 
   test("marks a memo that is not UTF-8 and one cut at 1024 bytes", async () => {
