@@ -1,6 +1,7 @@
 import type { JsonValue } from "../errors"
 import { knownEvents } from "./abi.known"
 import { decodeLog } from "./abi.codec"
+import { isNativeTransferLog } from "./native.log"
 import type { ReceiptLog } from "./read.transaction.node"
 
 /** A log that moves tokens, as the known standards' events say. Amounts and ids are whole numbers. */
@@ -58,9 +59,13 @@ function batchOf(token: string, values: Values): TransferEvent[] {
   }))
 }
 
-/** The transfers, deposits and withdrawals the logs say, as the known standards' events decode them, in log order. */
+/**
+ * The transfers, deposits and withdrawals the logs say, as the known standards' events decode them, in log order.
+ * A chain's own log of a native transfer says none: it is not a token's.
+ */
 export function transferEvents(logs: readonly ReceiptLog[]): TransferEvent[] {
   return logs.flatMap((log): TransferEvent[] => {
+    if (isNativeTransferLog(log)) return []
     const known = knownLog(log)
     if (!known) return []
     const { name, values } = known

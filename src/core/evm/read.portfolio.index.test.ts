@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, test } from "bun:test"
 import { resetPriceCache } from "../prices/cache"
+import { NATIVE_TRANSFER_LOG_ADDRESS } from "../chains/evm"
 import { parseEvmAddress } from "./address"
 import { blockHashOf } from "./testing.shapes"
 import { nodeError } from "./testing.answers"
@@ -159,6 +160,23 @@ describe("portfolio: from Alchemy's index", () => {
 
     expect(result.zero_balances).toBe(1)
     expect(result.not_read).toContain("1 contracts did not answer balanceOf and are not listed")
+  })
+
+  test("the system address a chain logs native transfers from is no token: it is not asked balanceOf and not counted", async () => {
+    const { fake, services, read } = setupPortfolio()
+    fund(fake, services)
+    fake.alchemy.addTokens(
+      OWNER,
+      ...[NATIVE_TRANSFER_LOG_ADDRESS, ...all].map((contract) => ({ contract, balance: 1n })),
+    )
+
+    const result = await read({})
+
+    expect(result.tokens.map((token) => token.address)).toEqual([MAJOR, STABLE, UNLISTED, SPAM])
+    expect(result.not_read).toEqual(["nfts"])
+    expect(JSON.stringify(fake.requests).toLowerCase()).not.toContain(
+      NATIVE_TRANSFER_LOG_ADDRESS.slice(2).toLowerCase(),
+    )
   })
 
   test("a price that failed is not_read, not unpriced, and the total is of what was priced", async () => {

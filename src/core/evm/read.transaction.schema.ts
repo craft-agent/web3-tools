@@ -57,10 +57,16 @@ const callSchema = z.object({
 
 const eventSchema = z.object({
   index: z.number().int().describe("The log's position in the receipt."),
-  address: z.string().describe("The contract that emitted it."),
+  address: z.string().describe("The contract that emitted it; the system address for a chain's own log."),
   topics: z.array(z.string()),
   decoding: decodingSchema,
   signatures: signaturesSchema,
+  native_transfer: z
+    .literal(true)
+    .optional()
+    .describe(
+      "Present on a chain's own log of a native coin transfer (EIP-7708): `value` is in the coin's smallest unit, and its address is the system address, no token and no contract.",
+    ),
   data: z.string().optional().describe("An event nothing decoded: its data, cut at 1024 bytes."),
 })
 

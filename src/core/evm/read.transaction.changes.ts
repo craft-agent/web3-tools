@@ -130,10 +130,10 @@ function nftTransfersOf(events: readonly TransferEvent[]): NftTransfers {
 
 /**
  * What a confirmed or failed transaction moved: the native coin from the sender's value and fee, the ERC-20 tokens
- * from its `Transfer` logs (and WETH-style `Deposit` and `Withdrawal` logs of a token that emits no `Transfer`), per
- * holder, and the NFTs from ERC-721 `Transfer` and ERC-1155 `TransferSingle` and `TransferBatch` logs. The symbol and
- * decimals of the first 15 tokens are read at the transaction's block in one batch; the rest, and a token that does
- * not answer, are in their smallest unit. `fee` is what the sender paid (0 when the receipt gives no price). Internal
+ * from its `Transfer` logs (and WETH-style `Deposit` and `Withdrawal` logs of a token that emits no `Transfer`; a
+ * chain's own log of a native transfer is not one), per holder, and the NFTs from ERC-721 `Transfer` and ERC-1155
+ * `TransferSingle` and `TransferBatch` logs. The symbol and decimals of the first 15 tokens are read at the
+ * transaction's block in one batch; the rest, and a token that does not answer, are in their smallest unit. `fee` is what the sender paid (0 when the receipt gives no price). Internal
  * transfers are not read: no trace is run.
  */
 export async function readChanges(

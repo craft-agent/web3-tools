@@ -3,7 +3,8 @@ import { TOKEN_ABI } from "./abi.fixtures"
 import { itemTopic, parseSignature } from "./abi.signature"
 import { resetVerifiedCache } from "./abi.sources"
 import { MAX_ABI_LOOKUPS, MAX_EVENTS } from "./read.transaction.limits"
-import { transferLog } from "./read.fixtures"
+import { NATIVE_TRANSFER_LOG_ADDRESS } from "../chains/evm"
+import { nativeTransferLog, transferLog } from "./read.fixtures"
 import { ALICE, BOB, setupTransaction, TX_BLOCK } from "./read.transaction.fixtures"
 import type { FakeLog } from "./testing"
 
@@ -51,6 +52,45 @@ describe("transaction: events", () => {
     expect(emitters?.map(({ address }) => address)).toEqual([verified, emitter(2), emitter(3)])
     expect(emitters?.[0]?.abi.contract.status).toBe("verified")
     expect(emitters?.[1]?.abi.contract.status).toBe("unverified")
+  })
+
+  test("a chain's own log of a native transfer decodes as Transfer, is marked, and is no emitter nor token", async () => {
+    const { services, add, read } = setupTransaction()
+    const hash = add({ value: 10n ** 18n, gasUsed: 21_000n, logs: [nativeTransferLog(ALICE, BOB, 10n ** 18n)] })
+
+    const transaction = await read(hash)
+
+    expect(transaction.events).toHaveLength(1)
+    expect(transaction.events?.[0]).toMatchObject({
+      address: NATIVE_TRANSFER_LOG_ADDRESS,
+      decoding: {
+        source: "known",
+        name: "Transfer",
+        inputs: [{ value: ALICE }, { value: BOB }, { value: String(10n ** 18n) }],
+      },
+      native_transfer: true,
+    })
+    expect(transaction.emitters).toEqual([])
+    expect(transaction.abi_lookups_omitted).toBe(0)
+    expect(services.sourcify.requests).toHaveLength(0)
+    expect(services.etherscan.requests).toHaveLength(0)
+    expect(transaction.balance_changes?.tokens).toEqual([])
+    expect(transaction.balance_changes?.native).toEqual([
+      { address: ALICE, change: "-1.00042 ETH" },
+      { address: BOB, change: "+1 ETH" },
+    ])
+  })
+
+  test("beside a token's Transfer only a chain's own log is marked, and only the token is a token", async () => {
+    const { fake, add, read } = setupTransaction()
+    fake.addErc20(emitter(1), { symbol: "AAA", decimals: 0 })
+    const hash = add({ logs: [nativeTransferLog(ALICE, BOB, 1n), transferLog(emitter(1), ALICE, BOB, 4n)] })
+
+    const transaction = await read(hash)
+
+    expect(transaction.events?.map((event) => event.native_transfer)).toEqual([true, undefined])
+    expect(transaction.emitters?.map(({ address }) => address)).toEqual([emitter(1)])
+    expect(transaction.balance_changes?.tokens.map(({ token }) => token)).toEqual([emitter(1)])
   })
 
   test("a log nothing decodes but the signature database's guess says so", async () => {

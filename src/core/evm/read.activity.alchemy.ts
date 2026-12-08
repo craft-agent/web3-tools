@@ -4,6 +4,7 @@ import type { JsonRpcClient } from "../rpc/client"
 import { isPlainObject } from "../rpc/mask"
 import { quantityHex } from "./abi"
 import { addressOrNull } from "./abi.sources.types"
+import { isNativeLogEmitter } from "./native.log"
 import { indexFailure, nextPageKey, servesInternal, servesTransferTime } from "./read.alchemy"
 import type { ActivityCursor, CursorSide } from "./read.activity.cursor"
 import { amountOf, directionOf, isPoisoning } from "./read.activity.items"
@@ -57,10 +58,14 @@ function timeOf(metadata: unknown): string | null {
     : null
 }
 
+function rawContractOf(raw: Record<string, unknown>): Record<string, unknown> {
+  return isPlainObject(raw.rawContract) ? raw.rawContract : {}
+}
+
 function itemsOf(chain: EvmChain, owner: string, raw: Record<string, unknown>, category: ActivityItem["category"]) {
   const from = addressOrNull(raw.from)
   const to = addressOrNull(raw.to)
-  const contract = isPlainObject(raw.rawContract) ? raw.rawContract : {}
+  const contract = rawContractOf(raw)
   const isNative = category === "external" || category === "internal"
   const base = {
     hash: String(raw.hash),
@@ -97,8 +102,12 @@ function entryOf(chain: EvmChain, client: JsonRpcClient, owner: string, directio
   }
   const category = ACTIVITY_CATEGORIES.find((known) => known === raw.category)
   if (category === undefined) throw notAnswer(client, ASSET_TRANSFERS_METHOD, "a transfer of a category asked for")
-  const items = itemsOf(chain, owner, raw, category)
   const repeat = direction === "in" && addressOrNull(raw.from) === owner
+  const emitter = rawContractOf(raw).address
+  if (category === "erc20" && typeof emitter === "string" && isNativeLogEmitter(emitter)) {
+    return { block, uniqueId: raw.uniqueId, items: [], poisoning: 0, repeat }
+  }
+  const items = itemsOf(chain, owner, raw, category)
   const kept = items.filter((item) => !isPoisoning(item))
   return { block, uniqueId: raw.uniqueId, items: kept, poisoning: items.length - kept.length, repeat }
 }

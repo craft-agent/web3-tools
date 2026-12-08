@@ -1,4 +1,5 @@
 import { describe, expect, test } from "bun:test"
+import { NATIVE_TRANSFER_LOG_ADDRESS } from "../chains/evm"
 import { TOKEN_ADDRESS, ADMIN_ADDRESS } from "./abi.fixtures"
 import { INDEXED_ENV, OWNER } from "./read.portfolio.fixtures"
 import { setupRead } from "./read.fixtures"
@@ -204,6 +205,47 @@ describe("activity: from Alchemy's index", () => {
     const result = await read()
 
     expect(result.items.map((item) => item.block)).toEqual(["6", "5"])
+    expect(result.zero_value_dropped).toBe(0)
+  })
+
+  test("an erc20 row of the system address, a chain's own log of a native transfer, is neither listed nor counted as poisoning", async () => {
+    const { fake, read } = setup()
+    const own = { from: OWNER, to: ADMIN_ADDRESS, value: 10n ** 18n }
+    fake.alchemy.addTransfer({ block: 9n, hash: hash("a"), category: "external", ...own })
+    fake.alchemy.addTransfer({
+      block: 9n,
+      hash: hash("a"),
+      category: "erc20",
+      ...own,
+      contract: NATIVE_TRANSFER_LOG_ADDRESS.toLowerCase(),
+    })
+    fake.alchemy.addTransfer({
+      block: 8n,
+      hash: hash("b"),
+      from: SPAMMER,
+      to: OWNER,
+      category: "erc20",
+      value: 0n,
+      contract: NATIVE_TRANSFER_LOG_ADDRESS.toLowerCase(),
+    })
+    fake.alchemy.addTransfer({
+      block: 7n,
+      hash: hash("c"),
+      from: ADMIN_ADDRESS,
+      to: OWNER,
+      category: "erc20",
+      value: 5_000_000n,
+      decimals: 6,
+      asset: "USDC",
+      contract: TOKEN_ADDRESS,
+    })
+
+    const result = await read()
+
+    expect(result.items.map((item) => [item.block, item.category, item.asset.address])).toEqual([
+      ["9", "external", null],
+      ["7", "erc20", TOKEN_ADDRESS],
+    ])
     expect(result.zero_value_dropped).toBe(0)
   })
 
