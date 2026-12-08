@@ -49,7 +49,7 @@ tools name it and read from the environment, never from an argument:
 | Variable                 | What it changes                                                                                                                                                                                        |
 | ------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
 | `ALCHEMY_API_KEY`        | Selects Alchemy where it serves the chain, with the token and transfer indexes `portfolio` and `activity` list from; without it they scan the Transfer logs of recent blocks and say what they covered |
-| `ETHERSCAN_API_KEY`      | Adds Etherscan to the verified sources, for contracts Sourcify does not have                                                                                                                           |
+| `ETHERSCAN_API_KEY`      | Adds Etherscan to the verified sources, for contracts Sourcify does not have; without it "not verified" is Sourcify's answer alone, and a result says Etherscan was not asked                          |
 | `COINGECKO_DEMO_API_KEY` | Prices up to 100 tokens at once; without it a call prices at most three tokens and the rest are not read                                                                                               |
 
 An Alchemy key reaches only the networks turned on for its app. A call to a chain whose network is off fails as `forbidden` (`details.reason` `network_off`) and says to turn it on in the app's settings at Alchemy; the chain is not read through its public endpoint instead. A key Alchemy refuses is `unauthenticated`.
