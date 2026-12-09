@@ -1,6 +1,6 @@
 {
   "name": "@craftsamo/web3-tools",
-  "version": "0.0.0",
+  "version": "0.1.0",
   "description": "Web3 tools for coding agents: EVM and Solana reads, wallets and sends, and Hyperliquid.",
   "author": "craftsamo",
   "license": "LicenseRef-AGPL-3.0-Commons-Clause",
