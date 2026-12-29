@@ -18,7 +18,7 @@ export const PROJECT = {
   options: { state_dir: "path", sends_per_hour: { type: "number", integer: true, min: 1 } } as Readonly<
     Record<string, OptionSpec>
   >,
-  /** The environment variables the tools read besides the settings, which Codex forwards to the server after them. */
+  /** The environment variables the tools read besides the settings, which Codex forwards to the server after them. One that holds a credential is also in the Hermes plugin's `SECRET_VARIABLES`. */
   toolVariables: [
     "ALCHEMY_API_KEY",
     "HELIUS_API_KEY",
