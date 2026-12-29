@@ -1328,6 +1328,16 @@ package adds to it.
 - **Every fact is stable for the same transaction**: no balance, price
   estimate or gas price, which change with every block and would fail the call
   as `stale`. A read gives those beforehand.
+- **A write that can lose money needs its description** (see "Write
+  classes"). Its arguments do not say whether a name resolves to the person
+  they mean, what a token calls itself or which order is replaced; the prompt
+  does. So `web3_evm_send`, `web3_solana_send`, `web3_hyperliquid_move`,
+  `web3_hyperliquid_order`, `web3_hyperliquid_modify` and
+  `web3_hyperliquid_leverage` declare `needsDescription`: one that cannot be
+  shown is refused instead of being asked about. A write that only lowers
+  exposure (a cancel, a reduce, a revoke) does not, since it has to go through
+  when reads are slow, nor does a deposit, which credits the wallet's own
+  account.
 - **The facts of this package** are listed here with the tools that use them,
   as each domain ships. Each tool's labels come in this order, and the Japanese
   words of every label and template are in `src/core/evm/words.ts` for EVM,
