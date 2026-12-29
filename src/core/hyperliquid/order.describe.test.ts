@@ -175,12 +175,12 @@ describe("what changes the pin", () => {
   })
 })
 
-describe("a call the prompt cannot describe", () => {
-  test("a market order past the band has no description: the call is refused when it runs", async () => {
+describe("a call the describer refuses", () => {
+  test("a market order past the band is refused before anyone is asked, and when it runs", async () => {
     const rig = makeOrderRig()
     const args = orderArgs({ type: "market", price: "120" })
     const approval = await rig.approve(args)
-    expect(approval.description).toBeUndefined()
+    expect(approval.refused).toMatchObject({ code: "invalid_argument" })
     await expect(rig.run(args)).rejects.toMatchObject({ code: "invalid_argument" })
   })
 })
