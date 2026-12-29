@@ -1019,7 +1019,7 @@ and every entry point checks them the same way.
   description built from them would change between the prompt and the run,
   failing every such call as `stale`. So the call carries them, the prompt
   shows them, and the tool checks them against the market and refuses one
-  that cannot work.
+  that cannot work, before anyone is asked and again when the call runs.
 - **A write that pays a fee takes `max_fee`**, in the chain's smallest unit
   (wei, lamports), as a decimal string of digits. `describe` refuses one below
   what the network asks now, and `execute` signs with fees capped by it and
