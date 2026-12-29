@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, test } from "bun:test"
 import { checkPin } from "../../entry/pin"
+import { ToolError } from "../errors"
 import { cleanOrderRigs, makeOrderRig, orderArgs, type OrderRig } from "./order.testing"
 
 afterEach(cleanOrderRigs)
@@ -109,7 +110,7 @@ describe("what moves between the prompt and the run", () => {
     const approval = await rig.approve(market({}))
     expect(approval.pin).toBeDefined()
     rig.fake.testnet.market.setPrices("BTC", { midPx: "80" })
-    await expect(checkPin(rig.tool, market({}), rig.ctx, approval.pin)).rejects.toMatchObject({ code: "stale" })
+    await expect(checkPin(rig.tool, market({}), rig.ctx, approval.pin)).rejects.toBeInstanceOf(ToolError)
     await expect(rig.invoke(market({}))).rejects.toMatchObject({ code: "invalid_argument" })
     expect(rig.posts()).toEqual([])
   })

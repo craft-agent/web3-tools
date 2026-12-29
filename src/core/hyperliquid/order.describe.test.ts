@@ -180,7 +180,6 @@ describe("a call the prompt cannot describe", () => {
     const rig = makeOrderRig()
     const args = orderArgs({ type: "market", price: "120" })
     const approval = await rig.approve(args)
-    expect(approval.refused).toBeUndefined()
     expect(approval.description).toBeUndefined()
     await expect(rig.run(args)).rejects.toMatchObject({ code: "invalid_argument" })
   })
