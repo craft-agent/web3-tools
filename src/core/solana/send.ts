@@ -65,6 +65,7 @@ export function defineSolanaSend(deps: SendDeps = {}): ToolSpec<typeof sendInput
     gate: (args, ctx) => gateSend(args, ctx, deps),
     targets: (args, ctx) => sendTargets(args, ctx, deps),
     describe: (args, ctx) => describeSend(args, ctx, deps),
+    needsDescription: true,
     bounds: SEND_BOUNDS,
     measure: (args, ctx) => measureSend(args, ctx, deps),
     async execute(args, ctx) {

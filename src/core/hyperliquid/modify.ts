@@ -45,6 +45,7 @@ export function defineHyperliquidModify(deps: VenueDeps = {}): ToolSpec<typeof m
     gate: (args, ctx) => gateModify(args, ctx, deps),
     targets: (args, ctx) => modifyTargets(args, ctx, deps),
     describe: (args, ctx) => describeModify(args, ctx, deps),
+    needsDescription: true,
     bounds: MODIFY_BOUNDS,
     measure: (args, ctx) => measureModify(args, ctx, deps),
     async execute(args, ctx) {

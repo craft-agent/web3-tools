@@ -43,6 +43,7 @@ export function defineHyperliquidOrder(deps: VenueDeps = {}): ToolSpec<typeof or
     gate: (args, ctx) => gateOrder(args, ctx, deps),
     targets: (args, ctx) => orderTargets(args, ctx, deps),
     describe: (args, ctx) => describeOrder(args, ctx, deps),
+    needsDescription: true,
     bounds: ORDER_BOUNDS,
     measure: (args, ctx) => measureOrder(args, ctx, deps),
     async execute(args, ctx) {
