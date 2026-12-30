@@ -104,12 +104,14 @@ describe("the legs of a market order against the mark price (100.2)", () => {
 })
 
 describe("what moves between the prompt and the run", () => {
-  test("a mid that left the band after the prompt fails the pin, and the run refuses it as it would a new call", async () => {
+  test("a mid that left the band after the prompt is refused as a new call would be, not as stale", async () => {
     const rig = makeOrderRig()
     const approval = await rig.approve(market({}))
     expect(approval.pin).toBeDefined()
     rig.fake.testnet.market.setPrices("BTC", { midPx: "80" })
-    await expect(checkPin(rig.tool, market({}), rig.ctx, approval.pin)).rejects.toMatchObject({ code: "stale" })
+    await expect(checkPin(rig.tool, market({}), rig.ctx, approval.pin)).rejects.toMatchObject({
+      code: "invalid_argument",
+    })
     await expect(rig.invoke(market({}))).rejects.toMatchObject({ code: "invalid_argument" })
     expect(rig.posts()).toEqual([])
   })

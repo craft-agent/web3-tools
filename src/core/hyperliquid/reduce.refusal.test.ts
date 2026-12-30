@@ -219,8 +219,7 @@ describe("a reduce's prices against the market (a mid of 100.25 and a mark of 10
   ])("a close with %s is refused naming the bound, and nothing is posted", async (_what, args, message) => {
     const rig = makeReduceRig()
     const approval = await rig.approve(args)
-    expect(approval.refused).toBeUndefined()
-    expect(approval.description).toBeUndefined()
+    expect(approval.refused).toMatchObject({ code: "invalid_argument", message })
     await expectRefused(rig, args, "invalid_argument", message)
   })
 
@@ -276,8 +275,7 @@ describe("a reduce's prices against the market (a mid of 100.25 and a mark of 10
   ])("%s would trigger at once, and is refused", async (_what, args, message) => {
     const rig = makeReduceRig()
     const approval = await rig.approve(args)
-    expect(approval.refused).toBeUndefined()
-    expect(approval.description).toBeUndefined()
+    expect(approval.refused).toMatchObject({ code: "invalid_argument", message })
     await expectRefused(rig, args, "invalid_argument", message)
   })
 
