@@ -59,6 +59,7 @@ export function defineHyperliquidMove(deps: VenueDeps = {}): ToolSpec<typeof mov
     gate: (args, ctx) => gateMove(args, ctx, deps),
     targets: (args, ctx) => moveTargets(args, ctx, deps),
     describe: (args, ctx) => describeMove(args, ctx, deps),
+    needsDescription: true,
     bounds: MOVE_BOUNDS,
     measure: (args, ctx) => measureMove(args, ctx, deps),
     async execute(args, ctx) {

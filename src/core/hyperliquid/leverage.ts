@@ -67,6 +67,7 @@ export function defineHyperliquidLeverage(deps: VenueDeps = {}): ToolSpec<typeof
     gate: (args, ctx) => gateLeverage(args, ctx, deps),
     targets: (args, ctx) => leverageTargets(args, ctx, deps),
     describe: (args, ctx) => describeLeverage(args, ctx, deps),
+    needsDescription: true,
     bounds: LEVERAGE_BOUNDS,
     measure: (args, ctx) => measureLeverage(args, ctx, deps),
     async execute(args, ctx) {
